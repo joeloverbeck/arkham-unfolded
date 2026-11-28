@@ -19,7 +19,8 @@ pub(crate) const TURNING_CARD: TurningCard = TurningCard::new(
     0.001,
 );
 /// One card's share of a deck's height; the deck's side shows a seam between each two.
-const CARD_THICKNESS: f32 = 0.0065;
+pub(crate) const CARD_THICKNESS: f32 = 0.0065;
+pub(crate) const DECK_BACK_GAP: f32 = 0.002;
 const PAPER: Color = Color::srgb(0.91, 0.89, 0.81);
 
 #[derive(Component)]
@@ -205,7 +206,7 @@ pub(crate) fn deck(
                 unlit: true,
                 ..default()
             })),
-            Transform::from_translation(at + Vec3::Y * (height + 0.002)),
+            Transform::from_translation(at + Vec3::Y * (height + DECK_BACK_GAP)),
         ))
         .id();
     Deck { body, top }
