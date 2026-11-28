@@ -21,11 +21,11 @@ tabletop = ["dep:bevy", "unfolded-tabletop/seat"]
 # patch below and `tools`' pins, as `scripts/check-shared-pins` checks. The library,
 # driver and asset build take only the packages that cannot depend on Bevy;
 # `unfolded-tabletop` holds what draws.
-unfolded-agent-players = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "62254668b060ba424c9b11a72d2147112e4f8f20" }
-unfolded-assets = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "62254668b060ba424c9b11a72d2147112e4f8f20" }
-unfolded-random = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "62254668b060ba424c9b11a72d2147112e4f8f20" }
-unfolded-record-replacement = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "62254668b060ba424c9b11a72d2147112e4f8f20" }
-unfolded-tabletop = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "62254668b060ba424c9b11a72d2147112e4f8f20", optional = true }
+unfolded-agent-players = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "fc6e62cf1720b75948208f774fd3311a9a0158dc" }
+unfolded-assets = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "fc6e62cf1720b75948208f774fd3311a9a0158dc" }
+unfolded-random = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "fc6e62cf1720b75948208f774fd3311a9a0158dc" }
+unfolded-record-replacement = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "fc6e62cf1720b75948208f774fd3311a9a0158dc" }
+unfolded-tabletop = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "fc6e62cf1720b75948208f774fd3311a9a0158dc", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -79,4 +79,4 @@ debug = "full"
 debug = "full"
 
 [patch.crates-io]
-wgpu-hal = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "62254668b060ba424c9b11a72d2147112e4f8f20" }
+wgpu-hal = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "fc6e62cf1720b75948208f774fd3311a9a0158dc" }
