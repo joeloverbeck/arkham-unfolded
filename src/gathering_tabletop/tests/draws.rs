@@ -1,5 +1,8 @@
 use super::*;
+use crate::gathering::DrawSource;
 use crate::gathering_tabletop::draws::DURATION;
+
+const SHUFFLE_DURATION: f32 = 1.3;
 
 pub(super) fn tick(app: &mut App, seconds: f32) {
     app.world_mut()
@@ -46,6 +49,25 @@ fn back_rotation(app: &mut App, id: u16) -> Quat {
         *transform
     });
     face.rotation * back.rotation
+}
+
+fn deck_surfaces(app: &mut App, source: DrawSource) -> Vec<Visibility> {
+    let world = app.world_mut();
+    world
+        .query::<(&shuffle::DeckSurface, &Visibility)>()
+        .iter(world)
+        .filter_map(|(surface, visible)| (surface.0 == source).then_some(*visible))
+        .collect()
+}
+
+fn advance_to_draw_prompt(app: &mut App, prompt: &str) {
+    for _ in 0..100 {
+        if app.world().resource::<Table>().view().prompt == prompt {
+            return;
+        }
+        tick(app, 0.1);
+    }
+    panic!("The committed draw never reached {prompt:?}");
 }
 
 #[test]
@@ -104,8 +126,48 @@ fn interrupted_draw_keeps_an_anonymous_pile_across_rebuild_and_resumes_before_re
         view.play.as_ref().unwrap().pending.held_draws.is_empty(),
         "The held card is now the one physical face turning over"
     );
+
+    let source = DrawSource::Investigator(Investigator::Patrice);
+    let save = dir.path().join("held.json");
+    let committed = std::fs::read(&save).unwrap();
+    advance_to_draw_prompt(&mut app, "Return the discard pile to the deck.");
+    assert_eq!(deck_surfaces(&mut app, source), [Visibility::Inherited; 2]);
+    assert!(
+        app.world().resource::<Table>().view().play.unwrap().players[1]
+            .discard
+            .is_empty()
+    );
+    tick(&mut app, 0.3);
+    let world = app.world_mut();
+    let carried: Vec<_> = world
+        .query_filtered::<(&Transform, Option<&motion::PhysicalCard>), With<shuffle::Piece>>()
+        .iter(world)
+        .collect();
+    assert_eq!(carried.len(), 2, "One anonymous body and back are carried");
+    assert!(carried.iter().all(|(transform, card)| {
+        card.is_none() && transform.translation.y > layout::investigator_deck(1).y + 0.3
+    }));
+
+    advance_to_draw_prompt(&mut app, "Shuffle Patrice Hathaway's deck.");
+    assert_eq!(deck_surfaces(&mut app, source), [Visibility::Hidden; 2]);
+    assert_eq!(
+        app.world().resource::<Table>().view().investigators[1].deck_count,
+        discard.len()
+    );
+    tick(&mut app, 1.1);
+    assert_eq!(
+        app.world().resource::<Table>().view().prompt,
+        "Shuffle Patrice Hathaway's deck."
+    );
+    advance_to_draw_prompt(&mut app, "Patrice Hathaway draws a card.");
+    assert_eq!(deck_surfaces(&mut app, source), [Visibility::Inherited; 2]);
+    assert_eq!(
+        app.world().resource::<Table>().view().investigators[1].deck_count,
+        discard.len() - 1
+    );
     finish_presentation(&mut app);
     assert!(!rendered_text(&mut app).contains("Draw in progress"));
+    assert_eq!(std::fs::read(&save).unwrap(), committed);
 }
 
 #[test]
@@ -114,6 +176,7 @@ fn shuffle_splits_interleaves_and_settles_before_dealing_and_pauses_in_menu() {
     let path = dir.path().join("shuffle.json");
     let mut app = host(path.clone());
     activate_choice(&mut app, "lead:tony");
+    let source = DrawSource::Investigator(Investigator::Tony);
     let saved = std::fs::read(&path).unwrap();
     let packets = |app: &mut App| -> Vec<Transform> {
         app.world_mut()
@@ -131,6 +194,7 @@ fn shuffle_splits_interleaves_and_settles_before_dealing_and_pauses_in_menu() {
         packets(&mut app).len() <= 24,
         "Large decks use bounded anonymous edge groups"
     );
+    assert_eq!(deck_surfaces(&mut app, source), [Visibility::Hidden; 2]);
     tick(&mut app, 0.4);
     let split = packets(&mut app);
     let x = layout::investigator_deck(0).x;
@@ -167,6 +231,7 @@ fn shuffle_splits_interleaves_and_settles_before_dealing_and_pauses_in_menu() {
         1
     );
     assert!(packets(&mut app).is_empty());
+    assert_eq!(deck_surfaces(&mut app, source), [Visibility::Inherited; 2]);
     assert_eq!(std::fs::read(path).unwrap(), saved);
 }
 
@@ -203,7 +268,7 @@ fn investigator_draw_flips_right_to_left_with_both_faces_upright() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = host(dir.path().join("sideways-draw.json"));
     activate_choice(&mut app, "lead:tony");
-    tick(&mut app, shuffle::DURATION);
+    tick(&mut app, SHUFFLE_DURATION);
     let id = app.world().resource::<Table>().view().investigators[0].hand[0].id;
     assert_right_to_left_draw(&mut app, id);
 }
@@ -241,7 +306,7 @@ fn opening_deal_is_serial_from_actual_decks_and_pauses_without_restarting() {
             .iter()
             .all(|player| player.hand.is_empty())
     );
-    tick(&mut app, shuffle::DURATION);
+    tick(&mut app, SHUFFLE_DURATION);
     let view = app.world().resource::<Table>().view();
     assert_eq!(
         view.investigators
@@ -520,7 +585,7 @@ fn equal_session_reopen_preserves_an_in_progress_deal() {
     let path = dir.path().join("equal-reopen.json");
     let mut app = host(path.clone());
     activate_choice(&mut app, "lead:tony");
-    tick(&mut app, shuffle::DURATION);
+    tick(&mut app, SHUFFLE_DURATION);
     tick(&mut app, 0.25);
     app.world_mut()
         .resource_mut::<Actions>()

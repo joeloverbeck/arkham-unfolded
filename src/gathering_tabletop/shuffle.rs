@@ -1,9 +1,13 @@
 //! Anonymous, face-down deck choreography driven by the presentation clock.
 use super::*;
-use crate::gathering::DrawSource;
-use unfolded_tabletop::card_motion::{CardMove, Lift};
-
-pub(super) const DURATION: f32 = 1.3;
+use crate::{
+    gathering::DrawSource,
+    tabletop_pieces::{self, CARD_LENGTH, CARD_THICKNESS, CARD_WIDTH, DECK_BACK_GAP},
+};
+use unfolded_tabletop::{
+    card_motion::{CardMove, Lift},
+    card_shuffle::{self, Shuffle},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Operation {
@@ -33,9 +37,43 @@ impl Operation {
     }
     pub(super) fn duration(self) -> f32 {
         match self {
-            Self::Shuffle { count: 0..=1, .. } => 0.3,
-            Self::Shuffle { .. } => DURATION,
+            Self::Shuffle { count, .. } => card_shuffle::duration(count),
             _ => draws::DURATION,
+        }
+    }
+
+    fn packets(self) -> Vec<(usize, Motion)> {
+        let deck = draws::deck_position(self.source());
+        match self {
+            Self::Shuffle { count, .. } => Shuffle::new(
+                deck,
+                count,
+                Vec2::new(CARD_WIDTH, CARD_LENGTH),
+                CARD_THICKNESS,
+            )
+            .packets()
+            .map(|packet| (packet.cards(), Motion::Shuffle(packet)))
+            .collect(),
+            Self::Recycle { count: 0, .. } => vec![],
+            Self::Recycle {
+                source,
+                count,
+                base,
+            } => {
+                let discard = match source {
+                    DrawSource::Investigator(who) => layout::investigator_discard(who.index()),
+                    DrawSource::Encounter => layout::ENCOUNTER_DISCARD,
+                };
+                let destination = deck + Vec3::Y * (base as f32 * CARD_THICKNESS);
+                vec![(count, Motion::carry(discard, destination, 0.55))]
+            }
+            Self::Take {
+                remaining, held, ..
+            } => {
+                let start = deck + Vec3::Y * ((remaining + 1) as f32 * CARD_THICKNESS);
+                let end = deck + Vec3::new(0., held.saturating_sub(1) as f32 * CARD_THICKNESS, 2.4);
+                vec![(1, Motion::carry(start, end, 0.65))]
+            }
         }
     }
 }
@@ -43,93 +81,41 @@ impl Operation {
 #[derive(Component)]
 pub(super) struct DeckSurface(pub DrawSource);
 
+#[derive(Clone, Copy)]
+enum Motion {
+    Shuffle(card_shuffle::Packet),
+    Carry(CardMove),
+}
+
+impl Motion {
+    fn carry(start: Vec3, end: Vec3, lift: f32) -> Self {
+        Self::Carry(
+            CardMove::new(start, Transform::from_translation(end), draws::DURATION)
+                .lifted(Lift::arc(lift)),
+        )
+    }
+
+    fn pose(self, elapsed: f32) -> Transform {
+        match self {
+            Self::Shuffle(packet) => packet.pose(elapsed),
+            Self::Carry(movement) => movement.pose(elapsed),
+        }
+    }
+}
+
 #[derive(Component)]
 pub(super) struct Piece {
     operation: Operation,
-    index: usize,
-    groups: usize,
-    start: usize,
-    count: usize,
-    top: bool,
-}
-
-fn smooth(value: f32) -> f32 {
-    let t = value.clamp(0., 1.);
-    t * t * (3. - 2. * t)
+    motion: Motion,
+    offset: f32,
 }
 
 impl Piece {
     fn pose(&self, elapsed: f32) -> Transform {
-        let height = self.count as f32 * 0.0065;
-        let surface = if self.top {
-            height + 0.002
-        } else {
-            height / 2.
-        };
-        let deck = draws::deck_position(self.operation.source());
-        let (at, yaw) = match self.operation {
-            Operation::Shuffle { count: 0..=1, .. } => (
-                deck + Vec3::Y
-                    * (0.06 * (std::f32::consts::PI * (elapsed / 0.3).clamp(0., 1.)).sin()),
-                0.,
-            ),
-            Operation::Shuffle { .. } => {
-                let split = smooth((elapsed - 0.16) / 0.24);
-                let interleave =
-                    smooth((elapsed - 0.40 - self.index as f32 / self.groups as f32 * 0.18) / 0.30);
-                let square = smooth((elapsed - 0.88) / 0.28);
-                let settle = smooth((elapsed - 1.16) / 0.14);
-                let side = if self.index.is_multiple_of(2) {
-                    -1.
-                } else {
-                    1.
-                };
-                let spread = split * (1. - square);
-                let height = self.start as f32 * 0.0065;
-                let packet_height = height * (1. - 0.5 * split * (1. - interleave));
-                (
-                    deck + Vec3::new(
-                        side * 0.70 * spread * (1. - 0.75 * interleave),
-                        packet_height + 0.20 * smooth(elapsed / 0.16) * (1. - settle),
-                        side * 0.14 * spread,
-                    ),
-                    side * 0.10 * spread * (1. - interleave),
-                )
-            }
-            Operation::Recycle { source, base, .. } => {
-                let start = match source {
-                    DrawSource::Investigator(who) => layout::investigator_discard(who.index()),
-                    DrawSource::Encounter => layout::ENCOUNTER_DISCARD,
-                };
-                (
-                    carried(
-                        start,
-                        deck + Vec3::Y * (base as f32 * 0.0065),
-                        0.55,
-                        elapsed,
-                    ),
-                    0.,
-                )
-            }
-            Operation::Take {
-                remaining, held, ..
-            } => {
-                let start = deck + Vec3::Y * ((remaining + 1) as f32 * 0.0065);
-                let end = deck + Vec3::new(0., held.saturating_sub(1) as f32 * 0.0065, 2.4);
-                (carried(start, end, 0.65, elapsed), 0.)
-            }
-        };
-        Transform::from_translation(at + Vec3::Y * surface)
-            .with_rotation(Quat::from_rotation_y(yaw))
+        let mut pose = self.motion.pose(elapsed);
+        pose.translation.y += self.offset;
+        pose
     }
-}
-
-/// A packet lifted from one pile to another over a draw's duration.
-fn carried(start: Vec3, end: Vec3, height: f32, elapsed: f32) -> Vec3 {
-    CardMove::new(start, Transform::from_translation(end), draws::DURATION)
-        .lifted(Lift::arc(height))
-        .pose(elapsed)
-        .translation
 }
 
 pub(super) fn spawn(
@@ -140,41 +126,28 @@ pub(super) fn spawn(
     operation: Operation,
     elapsed: f32,
 ) {
-    let count = match operation {
-        Operation::Shuffle { count, .. } | Operation::Recycle { count, .. } => count,
-        Operation::Take { .. } => 1,
-    };
-    if count == 0 {
-        return;
-    }
-    let groups = if matches!(operation, Operation::Shuffle { .. }) {
-        count.min(12)
-    } else {
-        1
-    };
     let image = context.art.image(match operation.source() {
         DrawSource::Encounter => "card-back/encounter",
         _ => "card-back/player",
     });
-    for index in 0..groups {
-        let start = count * index / groups;
-        let size = count * (index + 1) / groups - start;
-        let packet = crate::tabletop_pieces::deck(
+    for (count, motion) in operation.packets() {
+        let packet = tabletop_pieces::deck(
             commands,
             meshes,
             materials,
             image.clone(),
-            size,
+            count,
             Vec3::ZERO,
         );
-        for (entity, top) in [(packet.body, false), (packet.top, true)] {
+        let height = count as f32 * CARD_THICKNESS;
+        for (entity, offset) in [
+            (packet.body, height / 2.),
+            (packet.top, height + DECK_BACK_GAP),
+        ] {
             let piece = Piece {
                 operation,
-                index,
-                groups,
-                start,
-                count: size,
-                top,
+                motion,
+                offset,
             };
             let pose = piece.pose(elapsed);
             commands.entity(entity).insert((
@@ -199,7 +172,7 @@ pub(super) fn held(
     };
     for held in &play.pending.held_draws {
         let at = draws::deck_position(DrawSource::Investigator(held.investigator)) + Vec3::Z * 2.4;
-        let packet = crate::tabletop_pieces::deck(
+        let packet = tabletop_pieces::deck(
             commands,
             meshes,
             materials,
