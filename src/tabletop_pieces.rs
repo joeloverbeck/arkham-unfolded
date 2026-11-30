@@ -5,7 +5,7 @@ use crate::{
     tabletop_counters as counters, tabletop_feedback as feedback, tabletop_layout as layout,
 };
 use bevy::prelude::*;
-use unfolded_tabletop::card::TurningCard;
+use unfolded_tabletop::{card::TurningCard, card_pile::CardPile};
 
 pub(crate) mod card_shape;
 
@@ -21,6 +21,9 @@ pub(crate) const TURNING_CARD: TurningCard = TurningCard::new(
 /// One card's share of a deck's height; the deck's side shows a seam between each two.
 pub(crate) const CARD_THICKNESS: f32 = 0.0065;
 pub(crate) const DECK_BACK_GAP: f32 = 0.002;
+/// A deck: a pile of cards with a card back lying on its top, drawn by the
+/// shared pile.
+const DECK: CardPile = CardPile::new(CARD_WIDTH, CARD_LENGTH, CARD_THICKNESS, DECK_BACK_GAP);
 const PAPER: Color = Color::srgb(0.91, 0.89, 0.81);
 
 #[derive(Component)]
@@ -184,29 +187,25 @@ pub(crate) fn deck(
 ) -> Deck {
     // An empty deck still shows one card's thickness.
     let cards = count.max(1);
-    let height = cards as f32 * CARD_THICKNESS;
+    let base = Transform::from_translation(at);
     let body = commands
         .spawn((
-            Mesh3d(meshes.add(card_shape::pile(
-                CARD_WIDTH,
-                CARD_LENGTH,
-                CARD_THICKNESS,
-                cards,
-            ))),
+            Mesh3d(meshes.add(DECK.body(cards))),
             MeshMaterial3d(materials.add(PAPER)),
-            Transform::from_translation(at + Vec3::Y * height / 2.),
+            DECK.body_pose(base, cards),
             Pickable::IGNORE,
         ))
         .id();
+    // The top shows a card back; no deck here lies with its top card face up.
     let top = commands
         .spawn((
-            Mesh3d(meshes.add(card_shape::face(CARD_WIDTH, CARD_LENGTH))),
+            Mesh3d(meshes.add(DECK.top())),
             MeshMaterial3d(materials.add(StandardMaterial {
                 base_color_texture: image,
                 unlit: true,
                 ..default()
             })),
-            Transform::from_translation(at + Vec3::Y * (height + DECK_BACK_GAP)),
+            DECK.top_pose(base, cards),
         ))
         .id();
     Deck { body, top }
