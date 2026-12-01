@@ -21,11 +21,11 @@ tabletop = ["dep:bevy", "unfolded-tabletop/seat"]
 # patch below and `tools`' pins, as `scripts/check-shared-pins` checks. The library,
 # driver and asset build take only the packages that cannot depend on Bevy;
 # `unfolded-tabletop` holds what draws.
-unfolded-agent-players = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "2a9dba7702e51de4f123deefacea1116ff0660fa" }
-unfolded-assets = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "2a9dba7702e51de4f123deefacea1116ff0660fa" }
-unfolded-random = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "2a9dba7702e51de4f123deefacea1116ff0660fa" }
-unfolded-record-replacement = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "2a9dba7702e51de4f123deefacea1116ff0660fa" }
-unfolded-tabletop = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "2a9dba7702e51de4f123deefacea1116ff0660fa", optional = true }
+unfolded-agent-players = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "6579cc687c383b84ca56cd27bd2aa623a777b925" }
+unfolded-assets = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "6579cc687c383b84ca56cd27bd2aa623a777b925" }
+unfolded-random = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "6579cc687c383b84ca56cd27bd2aa623a777b925" }
+unfolded-record-replacement = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "6579cc687c383b84ca56cd27bd2aa623a777b925" }
+unfolded-tabletop = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "6579cc687c383b84ca56cd27bd2aa623a777b925", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -79,4 +79,4 @@ debug = "full"
 debug = "full"
 
 [patch.crates-io]
-wgpu-hal = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "2a9dba7702e51de4f123deefacea1116ff0660fa" }
+wgpu-hal = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "6579cc687c383b84ca56cd27bd2aa623a777b925" }
