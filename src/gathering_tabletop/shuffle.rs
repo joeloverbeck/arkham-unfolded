@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     gathering::DrawSource,
-    tabletop_pieces::{self, CARD_LENGTH, CARD_THICKNESS, CARD_WIDTH, DECK_BACK_GAP},
+    tabletop_pieces::{self, CARD_LENGTH, CARD_THICKNESS, CARD_WIDTH},
 };
 use unfolded_tabletop::{
     card_motion::{CardMove, Lift},
@@ -139,10 +139,9 @@ pub(super) fn spawn(
             count,
             Vec3::ZERO,
         );
-        let height = count as f32 * CARD_THICKNESS;
         for (entity, offset) in [
-            (packet.body, height / 2.),
-            (packet.top, height + DECK_BACK_GAP),
+            (packet.body, packet.body_offset_y),
+            (packet.top, packet.top_offset_y),
         ] {
             let piece = Piece {
                 operation,

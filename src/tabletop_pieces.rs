@@ -20,7 +20,7 @@ pub(crate) const TURNING_CARD: TurningCard = TurningCard::new(
 );
 /// One card's share of a deck's height; the deck's side shows a seam between each two.
 pub(crate) const CARD_THICKNESS: f32 = 0.0065;
-pub(crate) const DECK_BACK_GAP: f32 = 0.002;
+const DECK_BACK_GAP: f32 = 0.002;
 /// A deck: a pile of cards with a card back lying on its top, drawn by the
 /// shared pile.
 const DECK: CardPile = CardPile::new(CARD_WIDTH, CARD_LENGTH, CARD_THICKNESS, DECK_BACK_GAP);
@@ -111,6 +111,8 @@ pub(crate) fn card(
 pub(crate) struct Deck {
     pub body: Entity,
     pub top: Entity,
+    pub body_offset_y: f32,
+    pub top_offset_y: f32,
 }
 
 pub(crate) struct ChaosArea {
@@ -188,11 +190,13 @@ pub(crate) fn deck(
     // An empty deck still shows one card's thickness.
     let cards = count.max(1);
     let base = Transform::from_translation(at);
+    let body_pose = DECK.body_pose(Transform::IDENTITY, cards);
+    let top_pose = DECK.top_pose(Transform::IDENTITY, cards);
     let body = commands
         .spawn((
             Mesh3d(meshes.add(DECK.body(cards))),
             MeshMaterial3d(materials.add(PAPER)),
-            DECK.body_pose(base, cards),
+            base * body_pose,
             Pickable::IGNORE,
         ))
         .id();
@@ -205,10 +209,15 @@ pub(crate) fn deck(
                 unlit: true,
                 ..default()
             })),
-            DECK.top_pose(base, cards),
+            base * top_pose,
         ))
         .id();
-    Deck { body, top }
+    Deck {
+        body,
+        top,
+        body_offset_y: body_pose.translation.y,
+        top_offset_y: top_pose.translation.y,
+    }
 }
 
 pub(crate) struct ActionState {
