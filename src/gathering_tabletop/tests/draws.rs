@@ -1,6 +1,7 @@
 use super::*;
 use crate::gathering::DrawSource;
 use crate::gathering_tabletop::draws::DURATION;
+use bevy::camera::primitives::MeshAabb;
 
 const SHUFFLE_DURATION: f32 = 1.3;
 
@@ -58,6 +59,33 @@ fn deck_surfaces(app: &mut App, source: DrawSource) -> Vec<Visibility> {
         .iter(world)
         .filter_map(|(surface, visible)| (surface.0 == source).then_some(*visible))
         .collect()
+}
+
+fn assert_packet_backs_follow_paper(app: &mut App) {
+    let world = app.world_mut();
+    let mut packets = world.query_filtered::<
+        (&Transform, &Mesh3d, &MeshMaterial3d<StandardMaterial>),
+        With<shuffle::Piece>,
+    >();
+    let meshes = world.resource::<Assets<Mesh>>();
+    let materials = world.resource::<Assets<StandardMaterial>>();
+    let (backs, bodies): (Vec<_>, Vec<_>) = packets
+        .iter(world)
+        .partition(|(_, _, material)| materials.get(&material.0).unwrap().unlit);
+    assert!(!bodies.is_empty());
+    assert_eq!(backs.len(), bodies.len());
+    for (body, mesh, _) in bodies {
+        let bounds = meshes.get(&mesh.0).unwrap().get_aabb().unwrap();
+        let expected = body.translation + Vec3::Y * (bounds.half_extents.y + 0.002);
+        assert!(
+            backs.iter().any(|(back, _, _)| {
+                back.translation.abs_diff_eq(expected, 1e-6)
+                    && back.rotation == body.rotation
+                    && back.scale == body.scale
+            }),
+            "The packet paper at {body:?} has its printed back at {expected}"
+        );
+    }
 }
 
 fn advance_to_draw_prompt(app: &mut App, prompt: &str) {
@@ -138,6 +166,7 @@ fn interrupted_draw_keeps_an_anonymous_pile_across_rebuild_and_resumes_before_re
             .is_empty()
     );
     tick(&mut app, 0.3);
+    assert_packet_backs_follow_paper(&mut app);
     let world = app.world_mut();
     let carried: Vec<_> = world
         .query_filtered::<(&Transform, Option<&motion::PhysicalCard>), With<shuffle::Piece>>()
@@ -196,6 +225,7 @@ fn shuffle_splits_interleaves_and_settles_before_dealing_and_pauses_in_menu() {
     );
     assert_eq!(deck_surfaces(&mut app, source), [Visibility::Hidden; 2]);
     tick(&mut app, 0.4);
+    assert_packet_backs_follow_paper(&mut app);
     let split = packets(&mut app);
     let x = layout::investigator_deck(0).x;
     assert!(split.iter().any(|at| at.translation.x < x - 0.6));
@@ -218,6 +248,7 @@ fn shuffle_splits_interleaves_and_settles_before_dealing_and_pauses_in_menu() {
             .all(|at| (at.translation.x - x).abs() < 0.6)
     );
     tick(&mut app, 0.36);
+    assert_packet_backs_follow_paper(&mut app);
     assert!(
         packets(&mut app)
             .iter()
