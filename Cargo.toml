@@ -21,11 +21,11 @@ tabletop = ["dep:bevy", "unfolded-tabletop/seat"]
 # patch below and `tools`' pins, as `scripts/check-shared-pins` checks. The library,
 # driver and asset build take only the packages that cannot depend on Bevy;
 # `unfolded-tabletop` holds what draws.
-unfolded-agent-players = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "5e60b54c05124ad0e6cc1e4e6fa8b300494fbe9b" }
-unfolded-assets = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "5e60b54c05124ad0e6cc1e4e6fa8b300494fbe9b" }
-unfolded-random = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "5e60b54c05124ad0e6cc1e4e6fa8b300494fbe9b" }
-unfolded-record-replacement = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "5e60b54c05124ad0e6cc1e4e6fa8b300494fbe9b" }
-unfolded-tabletop = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "5e60b54c05124ad0e6cc1e4e6fa8b300494fbe9b", optional = true }
+unfolded-agent-players = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8ce9bb236ecc7a653f4f275a6feac3cacbcee00a" }
+unfolded-assets = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8ce9bb236ecc7a653f4f275a6feac3cacbcee00a" }
+unfolded-random = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8ce9bb236ecc7a653f4f275a6feac3cacbcee00a" }
+unfolded-record-replacement = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8ce9bb236ecc7a653f4f275a6feac3cacbcee00a" }
+unfolded-tabletop = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8ce9bb236ecc7a653f4f275a6feac3cacbcee00a", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -79,4 +79,4 @@ debug = "full"
 debug = "full"
 
 [patch.crates-io]
-wgpu-hal = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "5e60b54c05124ad0e6cc1e4e6fa8b300494fbe9b" }
+wgpu-hal = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8ce9bb236ecc7a653f4f275a6feac3cacbcee00a" }
