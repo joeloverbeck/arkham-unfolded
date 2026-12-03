@@ -113,21 +113,19 @@ impl Desktop for X11 {
     }
 
     fn geometry(&mut self) -> Result<Geometry> {
-        let geometry = self.connection.get_geometry(self.window)?.reply()?;
-        let point = self
-            .connection
-            .translate_coordinates(self.window, geometry.root, 0, 0)?
-            .reply()?;
-        let area = u32::from(geometry.width) * u32::from(geometry.height);
+        let geometry = window_capture::geometry(&self.connection, self.window)?;
+        let (left, top) = geometry.origin;
+        let (width, height) = geometry.size;
+        let area = u32::from(width) * u32::from(height);
         ensure!(
-            point.same_screen && area > 0 && area <= 25_000_000,
+            area > 0 && area <= 25_000_000,
             "Unsupported client geometry"
         );
         Ok(Geometry {
-            left: point.dst_x.into(),
-            top: point.dst_y.into(),
-            width: geometry.width.into(),
-            height: geometry.height.into(),
+            left: left.into(),
+            top: top.into(),
+            width: width.into(),
+            height: height.into(),
         })
     }
 
@@ -181,8 +179,103 @@ mod tests {
     use super::*;
     use std::{fs, io::Cursor};
     use x11rb::protocol::xproto::{
-        Depth, Format, GetImageReply, ImageOrder, Screen, Setup, Visualtype,
+        CreateWindowAux, Depth, Format, GetImageReply, ImageOrder, InputFocus, PropMode, Screen,
+        Setup, Visualtype, WindowClass,
     };
+    use x11rb::wrapper::ConnectionExt as _;
+
+    #[test]
+    #[ignore = "requires an isolated 24-bit X11 display"]
+    fn verified_capture_reads_the_reparented_client_and_refuses_lost_focus() -> Result<()> {
+        let (connection, screen) = x11rb::connect(None)?;
+        let screen = &connection.setup().roots[screen];
+        let frame = connection.generate_id()?;
+        let window = connection.generate_id()?;
+        for (id, x, y, width, height, background) in [
+            (frame, 130, 70, 180, 140, screen.black_pixel),
+            (window, 0, 0, 80, 60, screen.white_pixel),
+        ] {
+            connection
+                .create_window(
+                    screen.root_depth,
+                    id,
+                    screen.root,
+                    x,
+                    y,
+                    width,
+                    height,
+                    0,
+                    WindowClass::INPUT_OUTPUT,
+                    screen.root_visual,
+                    &CreateWindowAux::new().background_pixel(background),
+                )?
+                .check()?;
+            connection.map_window(id)?.check()?;
+        }
+        connection.reparent_window(window, frame, 7, 19)?.check()?;
+
+        let desktop = &mut X11::new(std::process::id(), window)?;
+        connection
+            .change_property32(
+                PropMode::REPLACE,
+                window,
+                desktop.pid_atom,
+                AtomEnum::CARDINAL,
+                &[std::process::id()],
+            )?
+            .check()?;
+        connection
+            .change_property8(
+                PropMode::REPLACE,
+                window,
+                desktop.name_atom,
+                desktop.utf8_atom,
+                TITLE,
+            )?
+            .check()?;
+        connection
+            .change_property32(
+                PropMode::REPLACE,
+                screen.root,
+                desktop.active_atom,
+                AtomEnum::WINDOW,
+                &[window],
+            )?
+            .check()?;
+        connection
+            .set_input_focus(InputFocus::PARENT, window, x11rb::CURRENT_TIME)?
+            .check()?;
+
+        let evidence = tempfile::tempdir()?;
+        let path = evidence.path().join("client.png");
+        assert_eq!(
+            desktop.geometry()?,
+            Geometry {
+                left: 137.0,
+                top: 89.0,
+                width: 80.0,
+                height: 60.0
+            }
+        );
+        assert_eq!(desktop.capture(&path)?["size"], json!([80, 60]));
+        let decoder = png::Decoder::new(Cursor::new(fs::read(&path)?));
+        let mut reader = decoder.read_info()?;
+        let mut pixels = vec![0; reader.output_buffer_size().context("missing image size")?];
+        let image = reader.next_frame(&mut pixels)?;
+        assert_eq!((image.width, image.height), (80, 60));
+        assert!(pixels.iter().all(|pixel| *pixel == 255));
+
+        connection
+            .set_input_focus(InputFocus::PARENT, frame, x11rb::CURRENT_TIME)?
+            .check()?;
+        let refused = evidence.path().join("refused.png");
+        assert_eq!(
+            desktop.capture(&refused).unwrap_err().to_string(),
+            "Arkham client lost focus"
+        );
+        assert!(!refused.exists());
+        Ok(())
+    }
 
     /// Two pixels as an Xvfb server sends them: blue, green, red and an unused byte.
     fn frame() -> Frame {
