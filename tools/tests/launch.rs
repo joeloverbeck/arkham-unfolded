@@ -4,6 +4,7 @@ mod support;
 use serde_json::Value;
 use std::{
     fs,
+    os::unix::fs::PermissionsExt,
     path::Path,
     process::{Command, Stdio},
     thread,
@@ -188,6 +189,10 @@ fn launch_stages_fixed_binary_and_autosaves_only_to_its_isolated_copy() {
     let process_exe =
         fs::read_link(format!("/proc/{}/exe", metadata["pid"].as_u64().unwrap())).unwrap();
     assert_eq!(process_exe, directory.join("arkham-tabletop"));
+    assert_eq!(
+        fs::metadata(&process_exe).unwrap().permissions().mode() & 0o777,
+        0o555
+    );
     assert_eq!(metadata["executable"], process_exe.to_str().unwrap());
     fs::write(root.path().join("replacement"), "new build bytes").unwrap();
     fs::rename(root.path().join("replacement"), &binary).unwrap();

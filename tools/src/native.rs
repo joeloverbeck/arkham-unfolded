@@ -481,49 +481,21 @@ pub fn new_file(path: &Path) -> Result<File> {
     Ok(OpenOptions::new().write(true).create_new(true).open(path)?)
 }
 
-fn copy_verified(source: &Path, destination: &Path) -> Result<String> {
-    let bytes = fs::metadata(source)?.len();
-    let before = digest(source)?;
-    // Only publish a complete verified copy. Dropping this owned temporary file
-    // removes partial bytes after quota, space, read or verification failures.
-    let mut staged = tempfile::NamedTempFile::new_in(
-        destination
-            .parent()
-            .context("Copy destination needs a parent")?,
-    )
-    .with_context(|| {
+fn stage_launch_file(
+    source: &Path,
+    destination: &Path,
+    permissions: Option<fs::Permissions>,
+) -> Result<String> {
+    let selected = digest(source).with_context(|| {
         format!(
-            "Cannot prepare staging of {bytes} bytes to {}",
+            "Cannot select {} for {}",
+            source.display(),
             destination.display()
         )
     })?;
-    let copied = (|| -> Result<()> {
-        std::io::copy(&mut File::open(source)?, &mut staged)?;
-        ensure!(
-            digest(staged.path())? == before && digest(source)? == before,
-            "Selected source changed while copying; retry in a fresh directory"
-        );
-        Ok(())
-    })();
-    if let Err(error) = copied {
-        let partial = staged.path().to_owned();
-        let cleanup = match staged.close() {
-            Ok(()) => "incomplete copy removed".to_owned(),
-            Err(error) => format!(
-                "could not remove incomplete copy {}: {error}",
-                partial.display()
-            ),
-        };
-        return Err(error.context(format!(
-            "Cannot stage {bytes} bytes from {} to {}; {cleanup}; choose a destination with sufficient space and quota",
-            source.display(), destination.display()
-        )));
-    }
-    staged
-        .persist_noclobber(destination)
-        .map_err(|error| error.error)
-        .with_context(|| format!("Cannot install verified copy at {}", destination.display()))?;
-    Ok(before)
+    unfolded_dev_tools::copy_verified(source, destination, &selected, permissions)
+        .context("Choose a fresh diagnostic directory with sufficient space and quota")?;
+    Ok(selected)
 }
 
 fn record(directory: &Path, metadata: &Value) -> Result<()> {
@@ -672,12 +644,11 @@ fn launch(args: Launch) -> Result<u8> {
         .transpose()?;
     fresh_directory(&directory)?;
     let staged = directory.join("arkham-tabletop");
-    let hash = copy_verified(&binary, &staged)?;
-    fs::set_permissions(&staged, fs::Permissions::from_mode(0o555))?;
+    let hash = stage_launch_file(&binary, &staged, Some(fs::Permissions::from_mode(0o555)))?;
     let save = directory.join("session.json");
     let save_hash = source_save
         .as_ref()
-        .map(|source| copy_verified(source, &save))
+        .map(|source| stage_launch_file(source, &save, None))
         .transpose()?;
     let mut isolated = isolated_directories(&directory);
     let normal = if args.installation == Installation::Normal {
