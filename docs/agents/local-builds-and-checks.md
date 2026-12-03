@@ -4,6 +4,16 @@ The built application runs offline. A clean clone needs no artwork or credential
 
 On Linux x86_64 and aarch64, the file-replacement lock test uses `ptrace` to observe its own driver child. The test environment must permit this child tracing. If a restricted agent or container sandbox denies it with `Operation not permitted`, rerun the unchanged check in an authorized environment that permits child tracing. Successful verification requires the tracing test to execute and pass.
 
+The verified X11 capture fixture needs an isolated 24-bit Xvfb display. It
+captures a reparented client through Arkham's native adapter and checks its
+focus refusal on that same display.
+
+```bash
+xvfb-run -a -s '-screen 0 640x480x24 -nolisten tcp' \
+  scripts/dev cargo test --locked -p arkham-tools --bin arkham-tools \
+  -- --ignored --exact desktop::tests::verified_capture_reads_the_reparented_client_and_refuses_lost_focus
+```
+
 Local development defaults to two Cargo jobs. Development and test builds keep file-and-line backtraces for workspace code and omit dependency debug data, reducing the memory and disk load of linking the tabletop test suite. For full variable and dependency debugging, opt in with `scripts/dev cargo build --locked --features tabletop --bin arkham-tabletop --profile debug-full`; its executable is `target/debug-full/arkham-tabletop`.
 
 `scripts/check` runs its phases in a transient user systemd scope: 12 GiB memory pressure threshold, 16 GiB hard memory limit, 1 GiB swap limit, six CPU equivalents and CPU weight 20. Use `scripts/dev COMMAND [ARG...]` for other local builds and individual checks, for example:
