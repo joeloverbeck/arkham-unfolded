@@ -7,10 +7,10 @@ publish = false
 default-run = "arkham-tools"
 
 [dependencies]
-unfolded-agent-players = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "6579cc687c383b84ca56cd27bd2aa623a777b925" }
-unfolded-dev-tools = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "6579cc687c383b84ca56cd27bd2aa623a777b925" }
-unfolded-record-replacement = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "6579cc687c383b84ca56cd27bd2aa623a777b925" }
-unfolded-seat-client = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "6579cc687c383b84ca56cd27bd2aa623a777b925" }
+unfolded-agent-players = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8ce9bb236ecc7a653f4f275a6feac3cacbcee00a" }
+unfolded-dev-tools = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8ce9bb236ecc7a653f4f275a6feac3cacbcee00a" }
+unfolded-record-replacement = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8ce9bb236ecc7a653f4f275a6feac3cacbcee00a" }
+unfolded-seat-client = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8ce9bb236ecc7a653f4f275a6feac3cacbcee00a" }
 anyhow = "1"
 async-io = "2"
 clap = { version = "4", features = ["derive"] }
