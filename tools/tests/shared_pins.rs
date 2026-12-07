@@ -1,7 +1,7 @@
 use std::{fs, path::Path, process::Command};
 mod support;
 
-const OTHER: &str = "3121c60b39744f8cd92e46ce3d634d7674897ebb";
+const OTHER_REVISION: &str = "3121c60b39744f8cd92e46ce3d634d7674897ebb";
 
 fn drift_line(text: &str, name: &str, from: &str, to: &str) -> String {
     let mut moved = 0;
@@ -70,7 +70,7 @@ fn the_launcher_checks_aligned_drifted_and_short_pins_through_arkham_tools() {
     ] {
         fs::write(
             root.join(manifest),
-            drift_line(original, name, &revision, OTHER),
+            drift_line(original, name, &revision, OTHER_REVISION),
         )
         .unwrap();
         let drifted = run();
@@ -78,7 +78,8 @@ fn the_launcher_checks_aligned_drifted_and_short_pins_through_arkham_tools() {
         assert_eq!(drifted.status.code(), Some(1), "{name}: {stderr}");
         assert!(stderr.contains("name 2 revisions"), "{name}: {stderr}");
         assert!(
-            stderr.contains(&format!("  {revision}\n")) && stderr.contains(&format!("  {OTHER}\n")),
+            stderr.contains(&format!("  {revision}\n"))
+                && stderr.contains(&format!("  {OTHER_REVISION}\n")),
             "{name}: {stderr}"
         );
         fs::write(root.join(manifest), original).unwrap();
