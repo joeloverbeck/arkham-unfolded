@@ -69,3 +69,7 @@ Use the five default triage labels. Read `docs/agents/triage-labels.md` before t
 ### Domain docs
 
 Use a single-context layout: root `GLOSSARY.md` and `docs/adr/`. Read `docs/agents/domain.md` before exploring domain terminology or architectural decisions.
+
+### Antigravity standing choices
+
+Jon's standing choice for `/code-review` in Antigravity (2026-12-07): both the Standards reviewer and the Spec reviewer run on `inherit`.
