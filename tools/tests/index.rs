@@ -158,7 +158,6 @@ fn actual_repository_gate_stops_at_a_forbidden_index_before_later_checks() {
     fs::create_dir(&bin).unwrap();
     std::os::unix::fs::symlink(support::fixture().join("child"), bin.join("cargo")).unwrap();
     std::os::unix::fs::symlink(support::fixture().join("child"), bin.join("systemd-run")).unwrap();
-    std::os::unix::fs::symlink(support::fixture().join("child"), bin.join("rustc")).unwrap();
     let result = Command::new("bash")
         .arg(root.join("scripts/check"))
         .env(
@@ -185,8 +184,7 @@ fn actual_repository_gate_stops_at_a_forbidden_index_before_later_checks() {
             .collect::<Vec<_>>(),
         [
             "fmt --all -- --check",
-            "--edition=2024 --deny warnings tools/src/bin/check-shared-pins.rs --out-dir target/shared-pins",
-            "Cargo.toml tools/Cargo.toml",
+            "run --quiet --locked -p arkham-tools -- check-shared-pins Cargo.toml tools/Cargo.toml",
             "run --quiet --locked -p arkham-tools -- check-tracked-files",
         ]
     );
@@ -240,7 +238,6 @@ fn linked_worktree_gate_preserves_owner_cache_and_matches_ci() {
     fs::create_dir(&bin).unwrap();
     std::os::unix::fs::symlink(support::fixture().join("child"), bin.join("cargo")).unwrap();
     std::os::unix::fs::symlink(support::fixture().join("child"), bin.join("systemd-run")).unwrap();
-    std::os::unix::fs::symlink(support::fixture().join("child"), bin.join("rustc")).unwrap();
     let path = std::env::join_paths(
         std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
     )
@@ -265,8 +262,7 @@ fn linked_worktree_gate_preserves_owner_cache_and_matches_ci() {
     };
     let expected = [
         "fmt --all -- --check",
-        "--edition=2024 --deny warnings tools/src/bin/check-shared-pins.rs --out-dir target/shared-pins",
-        "Cargo.toml tools/Cargo.toml",
+        "run --quiet --locked -p arkham-tools -- check-shared-pins Cargo.toml tools/Cargo.toml",
         "run --quiet --locked -p arkham-tools -- check-tracked-files",
         "test --locked -p arkham-tools",
         "check --locked -p arkham-unfolded-experiment --no-default-features --lib --bin arkham-driver --bin arkham-assets",
