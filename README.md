@@ -13,6 +13,8 @@ The aim is to let one player control their investigators while the program handl
 
 ## Status
 
+**Development is paused.** Following the announcement of the official digital edition, I’m pausing work on Arkham Unfolded. I may pick it back up if the official edition doesn’t give me the way I want to play. [Official digital edition on Steam](https://store.steampowered.com/app/5285870/Arkham_Horror_The_Card_Game/)
+
 **The Gathering is playable; the campaign is not complete.** Scenario selection offers only original The Gathering on Standard with the selected Tony Morgan, Patrice Hathaway and Jacqueline Fine starting decks. The owner accepted complete Gathering play on his own playtests; the [closing record of #89](https://github.com/joeloverbeck/arkham-unfolded/issues/89#issuecomment-6868075979) states that acceptance's evidence limits and the checks it released unverified.
 
 Agent partners are optional: Claude Code or Codex sessions can play some investigators while you play the others.
