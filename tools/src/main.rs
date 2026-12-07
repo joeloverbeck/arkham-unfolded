@@ -13,6 +13,7 @@ use arkham_tools::process;
 mod profile;
 mod publish;
 use unfolded_dev_tools::reader;
+use unfolded_dev_tools::shared_pins;
 mod renderer;
 mod review;
 mod seat;
@@ -69,6 +70,8 @@ enum Command {
     ReviewVerify(review::VerifyArgs),
     /// Reject generated files in Git's index, including force-added paths.
     CheckTrackedFiles,
+    /// Verify every unfolded-tabletop pin across Cargo manifests names one 40-character revision.
+    CheckSharedPins(shared_pins::Args),
     /// Verify that the Vulkan staging workaround resolves to the pinned shared producer.
     CheckRenderer,
     /// Select the repository's pinned Rust override for the CI cache key.
@@ -146,6 +149,7 @@ fn main() -> ExitCode {
         Command::ReviewSummary(args) => review::summary::run(args),
         Command::ReviewVerify(args) => review::verify(args),
         Command::CheckTrackedFiles => tracked::check().map_err(anyhow::Error::msg),
+        Command::CheckSharedPins(args) => Ok(shared_pins::run(args)),
         Command::CheckRenderer => renderer::run(),
         Command::PrepareCiToolchain => ci::prepare_toolchain().map_err(anyhow::Error::msg),
         Command::Native { command } => native::run(command),
