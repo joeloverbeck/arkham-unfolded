@@ -101,7 +101,7 @@ impl Sitting {
     }
 
     fn poll(&mut self) {
-        let answers = self.host.poll(&mut self.rules, self.now);
+        let answers = self.host.poll(&mut self.rules, |_| false, self.now);
         self.answers.extend(answers);
     }
 
@@ -158,7 +158,7 @@ impl Sitting {
     fn due(&self) -> bool {
         let settled = self.rules.settled;
         self.host
-            .due(&self.rules.session, settled, settled, self.now)
+            .due(&self.rules.session, settled, settled, |_| false, self.now)
     }
 }
 
@@ -503,9 +503,9 @@ fn a_message_only_an_unread_wait_told_is_given_back_by_a_complete_view_and_wakes
     let woken = sitting.take(newer).expect("The human spoke");
     assert_eq!(heard(&woken), [humans("Take the Attic, Tony.")]);
     let dead = sitting.wait(&tonys);
-    sitting
+    let _ = sitting
         .host
-        .end_hung_up(|reply| *reply == dead, sitting.now);
+        .poll(&mut sitting.rules, |reply| *reply == dead, sitting.now);
     sitting.human_says("Still there?");
     assert!(sitting.take(dead).is_none());
     let woken = sitting.ask(json!({"op": "wait", "partner": tonys}));
@@ -613,9 +613,9 @@ fn a_complete_view_gives_every_message_its_partner_has_not_heard() {
     let said = say_twenty_seven(&mut sitting, &tonys, &patrices);
     sitting.poll();
     assert!(sitting.take(dead).is_none(), "Nothing woke her");
-    sitting
+    let _ = sitting
         .host
-        .end_hung_up(|reply| *reply == dead, sitting.now);
+        .poll(&mut sitting.rules, |reply| *reply == dead, sitting.now);
     assert_eq!(texts(&sitting.observe(&jacquelines, true)), said);
     assert_eq!(
         texts(&sitting.observe(&jacquelines, true)),

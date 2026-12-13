@@ -54,8 +54,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 use unfolded_agent_players::seats::{
-    ClaimRefused, Ended, Event, Game, Holder, Joining, Pending, Refusal, Released, Seats,
-    Submitted, Told, Waiting,
+    Accepted, AfterSubmit, ClaimRefused, Ended, Event, Game, Heard, Holder, Joining, Outcome,
+    Pending, Refusal, Released, Seats, Submitted, Then, Told, Waiting,
 };
 
 /// How many of the latest messages heard since joining a complete view gives back at least,
@@ -188,12 +188,17 @@ pub struct Host<R> {
     /// Why the human's held choice was released, at the revision of the
     /// decision he chooses again (review fix G2).
     human_released: Option<(u64, String)>,
+    /// Check whether a held wait's client hung up during internal frame polls.
+    hung_up: fn(&R) -> bool,
+    /// Monotonic sequence number identifying each partner submission.
+    next_submission: u64,
 }
 
 /// A player's choice, with its label at its revision, to name it once the decision has
 /// moved on.
 #[derive(Clone)]
 struct Chosen {
+    seq: u64,
     id: String,
     label: String,
     /// It waits, or waited, for other players' passes, which the protocol calls held, and
@@ -202,8 +207,9 @@ struct Chosen {
 }
 
 impl Chosen {
-    fn new(observation: &crate::gathering::Observation, id: &str) -> Self {
+    fn new(seq: u64, observation: &crate::gathering::Observation, id: &str) -> Self {
         Self {
+            seq,
             id: id.to_owned(),
             label: label(observation, id),
             for_passes: false,
@@ -231,13 +237,18 @@ struct Hold {
 }
 
 impl Hold {
-    fn new(player: Controller, observation: &crate::gathering::Observation, id: &str) -> Self {
+    fn new(
+        seq: u64,
+        player: Controller,
+        observation: &crate::gathering::Observation,
+        id: &str,
+    ) -> Self {
         Self {
             player,
             revision: observation.revision,
             choice: Chosen {
                 for_passes: true,
-                ..Chosen::new(observation, id)
+                ..Chosen::new(seq, observation, id)
             },
         }
     }
@@ -262,6 +273,7 @@ enum Standing {
 /// A submission of a partner's that was accepted.
 #[derive(Clone)]
 struct Submission {
+    seq: u64,
     /// The choice it named, if it named one: its id, and its label at its revision.
     named: Option<(String, String)>,
     standing: Standing,
@@ -270,6 +282,7 @@ struct Submission {
 impl Submission {
     fn of(choice: &Chosen, standing: Standing) -> Self {
         Self {
+            seq: choice.seq,
             named: Some((choice.id.clone(), choice.label.clone())),
             standing,
         }
@@ -290,22 +303,11 @@ impl Standing {
     }
 }
 
-/// What a submission does once it is accepted.
-#[derive(Clone, Copy)]
-enum Then {
-    /// It is answered.
-    Answer,
-    /// It waits, for this many seconds or without a period.
-    Wait(Option<u64>),
-}
-
-impl Then {
-    fn of(wait: bool, seconds: Option<u64>) -> Self {
-        if wait {
-            Self::Wait(seconds)
-        } else {
-            Self::Answer
-        }
+fn then_of(wait: bool, seconds: Option<u64>) -> Then {
+    if wait {
+        Then::Wait(seconds.map(Duration::from_secs))
+    } else {
+        Then::Answer
     }
 }
 
@@ -343,6 +345,9 @@ struct Partner {
     held_applied: bool,
     /// Its held wait was requested with `listen`, so accepting a submission ends it.
     listening: bool,
+    /// Live standing of this partner's choice in `Host::hold` (held outside `Seats`),
+    /// keyed by its submission sequence number.
+    held_standing: Option<(u64, Standing)>,
 }
 
 #[derive(Deserialize)]
@@ -416,6 +421,17 @@ enum Request {
 
 impl<R> Default for Host<R> {
     fn default() -> Self {
+        Self::with_hung_up(|_| false)
+    }
+}
+
+impl<R> Host<R> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A host whose internal frame polls check `hung_up` before telling any wait.
+    pub fn with_hung_up(hung_up: fn(&R) -> bool) -> Self {
         Self {
             enabled: false,
             selected: [false; 3],
@@ -425,13 +441,21 @@ impl<R> Default for Host<R> {
             talk: talk::Talk::default(),
             hold: None,
             human_released: None,
+            hung_up,
+            next_submission: 0,
         }
     }
-}
 
-impl<R> Host<R> {
-    pub fn new() -> Self {
-        Self::default()
+    fn alloc_submission(&mut self) -> u64 {
+        self.next_submission += 1;
+        self.next_submission
+    }
+
+    /// Whether any seated partner currently holds a wait.
+    pub fn waits_any(&self) -> bool {
+        self.partners
+            .iter()
+            .any(|partner| self.seats.waits(&partner.id))
     }
 
     /// Who controls each investigator now.
@@ -534,21 +558,6 @@ impl<R> Host<R> {
         self.ended(ended, reason)
     }
 
-    /// Whether the client of a held wait has died, as `hung_up` says of its reply.
-    pub fn hung_up(&self, hung_up: impl Fn(&R) -> bool) -> bool {
-        self.seats.hung_up(hung_up)
-    }
-
-    /// End each held wait whose client has died, so that it tells nobody anything and its
-    /// investigator's silence counts from now. The partner's session goes on.
-    pub fn end_hung_up(&mut self, hung_up: impl Fn(&R) -> bool, now: Instant) {
-        for id in self.seats.end_hung_up(hung_up, now) {
-            if let Some(partner) = self.partner_mut(&id) {
-                partner.listening = false;
-            }
-        }
-    }
-
     /// How long since the partner holding `who` was last heard from; zero while its choice
     /// waits for the table, and while it waits, unless its wait cannot tell it the decision
     /// that the table waits for it to make, at the revision `decision`. `None` when no
@@ -584,26 +593,37 @@ impl<R> Host<R> {
         self.talk.say(None, speaker, text, table)
     }
 
-    /// Whether [`Self::poll`] would answer a held wait, settle a choice, or complete a
-    /// shared decision, now, at a table that has `presented` its decision and is `settled`
-    /// or not, as [`Table`] names them.
-    pub fn due(&self, session: &Session, presented: bool, settled: bool, now: Instant) -> bool {
+    /// Whether [`Self::poll`] would end a dead wait, answer a held wait, settle a choice,
+    /// or complete a shared decision, now, at a table that has `presented` its decision
+    /// and is `settled` or not, as [`Table`] names them.
+    pub fn due(
+        &self,
+        session: &Session,
+        presented: bool,
+        settled: bool,
+        hung_up: impl Fn(&R) -> bool,
+        now: Instant,
+    ) -> bool {
         if self.hold_due(session, settled) || (settled && self.completion(session).is_some()) {
             return true;
         }
-        if self.seats.settle_due(session.revision(), settled) {
-            return true;
-        }
+        let control = self.control();
         let mut moment: Option<Moment> = None;
-        self.partners
-            .iter()
-            .filter(|partner| self.seats.waits(&partner.id))
-            .any(|partner| {
-                let moment =
-                    presented.then(|| &*moment.get_or_insert_with(|| self.moment(session)));
-                self.seats
-                    .would_tell(&partner.id, self.events(partner, moment), now)
-            })
+        self.seats.due(
+            session.revision(),
+            settled,
+            hung_up,
+            |id, _| {
+                let moment = presented.then(|| {
+                    &*moment.get_or_insert_with(|| {
+                        Moment::of(session, &control, &self.sharing, self.hold.as_ref())
+                    })
+                });
+                let partner = self.partner(id).expect("A known partner");
+                events_for(partner, &control, &self.talk, moment)
+            },
+            now,
+        )
     }
 
     /// The players the table waits for, each with the investigator it answers
@@ -664,7 +684,7 @@ impl<R> Host<R> {
             // His click in his own decision is his part: it is applied once
             // every other player with an option there has passed on this
             // revision. A later click replaces it.
-            self.hold = Some(Hold::new(human, &moment.observation, id));
+            self.hold = Some(Hold::new(0, human, &moment.observation, id));
             self.human_released = None;
             return Ok(HumanChoice::Ready);
         }
@@ -700,9 +720,12 @@ impl<R> Host<R> {
                 let reason = format!(
                     "Not a partner request ({error}). A partner may join, wait, observe, inspect, choose, ready, say or leave."
                 );
-                let answer = match partner.filter(|id| self.known(id)) {
-                    Some(id) => self.answer(&id, "refused", Some(reason), table, false, now),
-                    None => refused(reason),
+                let answer = if let Some(id) = partner.as_deref()
+                    && let Heard::Seated(&plays) = self.seats.hear(id, now)
+                {
+                    self.answer(id, plays, "refused", Some(reason), table, false)
+                } else {
+                    refused(reason)
                 };
                 return vec![(reply, answer)];
             }
@@ -728,30 +751,33 @@ impl<R> Host<R> {
             | Request::Say { partner, .. }
             | Request::Leave { partner } => partner.clone(),
         };
-        let Some(plays) = self.plays(&id) else {
-            if let Some(reason) = self.seats.ended(&id) {
-                return vec![(reply, closed(reason))];
+        let plays = match self.seats.hear(&id, now) {
+            Heard::Seated(&plays) => plays,
+            Heard::Ended(reason) => return vec![(reply, closed(reason))],
+            Heard::Unknown => {
+                return vec![(
+                    reply,
+                    refused(format!(
+                        "No partner {id} plays at this table. Join first; a partner identity ends when its session does."
+                    )),
+                )];
             }
-            return vec![(
-                reply,
-                refused(format!(
-                    "No partner {id} plays at this table. Join first; a partner identity ends when its session does."
-                )),
-            )];
         };
         match request {
             Request::Join { .. } => unreachable!("Answered above"),
             Request::Observe { full, .. } => {
-                vec![(reply, self.answer(&id, "observed", None, table, full, now))]
+                vec![(
+                    reply,
+                    self.answer(&id, plays, "observed", None, table, full),
+                )]
             }
             Request::Inspect { card, .. } => {
-                vec![(reply, self.inspect(&id, plays, &card, table, now))]
+                vec![(reply, self.inspect(&id, plays, &card, table))]
             }
             Request::Say { text, .. } => {
-                self.seats.heard(&id, now);
                 let answer = match self.talk.say(Some(&id), vec![plays], &text, &*table) {
-                    Ok(()) => self.answer(&id, "said", None, table, false, now),
-                    Err(reason) => self.answer(&id, "refused", Some(reason), table, false, now),
+                    Ok(()) => self.answer(&id, plays, "said", None, table, false),
+                    Err(reason) => self.answer(&id, plays, "refused", Some(reason), table, false),
                 };
                 vec![(reply, answer)]
             }
@@ -770,10 +796,12 @@ impl<R> Host<R> {
                 ..
             } => {
                 self.advance(table);
-                let moment = self.moment(table.session());
+                let control = self.control();
+                let moment =
+                    Moment::of(table.session(), &control, &self.sharing, self.hold.as_ref());
                 let decision = self.own_decision(&moment, &id);
                 let partner = self.partner(&id).expect("A known partner");
-                let news = !self.news(partner, Some(&moment)).is_empty();
+                let news = !news_for(partner, &control, &self.talk, Some(&moment)).is_empty();
                 let pending = match decision {
                     Some(revision) if listen => Pending::Before(revision),
                     // Other news ends it at once.
@@ -790,7 +818,7 @@ impl<R> Host<R> {
                         );
                         vec![(
                             reply,
-                            self.answer(&id, "refused", Some(reason), table, false, now),
+                            self.answer(&id, plays, "refused", Some(reason), table, false),
                         )]
                     }
                     Waiting::Held { replaced } => {
@@ -800,7 +828,7 @@ impl<R> Host<R> {
                             .map(|older| (older, replaced_wait(&id, BY_WAIT)))
                             .into_iter()
                             .collect();
-                        answers.extend(self.poll(table, now));
+                        answers.extend(self.poll(table, self.hung_up, now));
                         answers
                     }
                 }
@@ -813,9 +841,9 @@ impl<R> Host<R> {
             } => {
                 let submission = self.ready(&id, revision, None, table);
                 self.submitted(
-                    (&id, reply),
+                    (&id, plays, reply),
                     submission,
-                    Then::of(wait, timeout_seconds),
+                    then_of(wait, timeout_seconds),
                     true,
                     table,
                     now,
@@ -839,9 +867,9 @@ impl<R> Host<R> {
                     self.choose(&id, revision, &choice, table)
                 };
                 self.submitted(
-                    (&id, reply),
+                    (&id, plays, reply),
                     submission,
-                    Then::of(wait, timeout_seconds),
+                    then_of(wait, timeout_seconds),
                     shared,
                     table,
                     now,
@@ -857,29 +885,22 @@ impl<R> Host<R> {
     /// that is still held after that poll.
     fn submitted(
         &mut self,
-        (id, mut reply): (&str, R),
+        (id, plays, reply): (&str, Investigator, R),
         submission: Result<Submission, String>,
         then: Then,
         shared: bool,
         table: &mut impl Table,
         now: Instant,
     ) -> Vec<Answer<R>> {
-        if let Ok(submission) = &submission {
-            // Shared readiness can give an existing wait an answer in the poll below.
-            self.seats.accepted_submission(id, submission);
-        }
         let mut answers = if shared {
-            self.poll(table, now)
+            self.poll(table, self.hung_up, now)
         } else {
             Vec::new()
         };
         let moment = self.moment(table.session());
         let decision = self.own_decision(&moment, id);
-        if let Some(revision) = decision {
-            self.seats.told_in_answer(id, revision);
-        }
-        let (status, error) = match submission {
-            Err(reason) => ("refused", Some(reason)),
+        let (status, error, following) = match submission {
+            Err(reason) => ("refused", Some(reason), None),
             Ok(submission) => {
                 let status = submission.standing.word();
                 let partner = self.partner_mut(id).expect("A known partner");
@@ -887,28 +908,22 @@ impl<R> Host<R> {
                     let older = self.seats.end_wait(id);
                     answers.extend(older.map(|older| (older, replaced_wait(id, BY_CHOICE))));
                 }
-                if let Then::Wait(seconds) = then {
-                    let period = seconds.map(Duration::from_secs);
-                    let pending = decision.map_or(Pending::Nothing, Pending::Decision);
-                    match self
-                        .seats
-                        .wait_following(id, (reply, submission), period, pending, now)
-                    {
-                        Waiting::Held { replaced } => {
-                            answers
-                                .extend(replaced.map(|older| (older, replaced_wait(id, BY_WAIT))));
-                            answers.extend(self.answer_waits(table, now));
-                            return answers;
-                        }
-                        Waiting::Refused(told) => reply = told,
-                    }
-                }
-                (status, None)
+                (status, None, Some(submission))
             }
         };
-        let answer = self.answer(id, status, error, table, false, now);
-        answers.insert(0, (reply, answer));
-        answers.extend(self.answer_waits(table, now));
+        match self
+            .seats
+            .after_submit(id, reply, following, then, decision, now)
+        {
+            AfterSubmit::Waiting { replaced } => {
+                answers.extend(replaced.map(|older| (older, replaced_wait(id, BY_WAIT))));
+            }
+            AfterSubmit::Answer(reply) => {
+                let answer = self.answer(id, plays, status, error, table, false);
+                answers.insert(0, (reply, answer));
+            }
+        }
+        answers.extend(self.answer_waits(table, self.hung_up, now));
         answers
     }
 
@@ -929,27 +944,37 @@ impl<R> Host<R> {
             .partner_mut(id)
             .is_some_and(|known| std::mem::take(&mut known.held_applied));
         let moment = self.moment(table.session());
+        let seq = self.alloc_submission();
         // The deciding investigator's player's choice waits for the other players with
         // an option there to pass: it is held, replacing one held before.
         if self.window_holds(&moment, id, revision, choice) {
-            let _ = self.seats.withdraw(id);
-            self.seats.decided(id);
-            let hold = Hold::new(me, &moment.observation, choice);
+            let hold = Hold::new(seq, me, &moment.observation, choice);
             let submission = Submission::of(&hold.choice, Standing::Held);
+            let _ = self.seats.withdraw(id);
+            self.seats.decided(id, &submission);
+            if let Some(partner) = self.partner_mut(id) {
+                partner.held_standing = Some((seq, Standing::Held));
+            }
             self.hold = Some(hold);
             return Ok(submission);
         }
-        let chosen = Chosen::new(&moment.observation, choice);
-        let accepted = |standing| Ok(Submission::of(&chosen, standing));
+        let chosen = Chosen::new(seq, &moment.observation, choice);
         let mut rules = Rules {
             control: self.control(),
             sharing: &mut self.sharing,
             hold: &mut self.hold,
             table,
         };
-        match self.seats.submit(id, revision, chosen.clone(), &mut rules) {
-            Submitted::Applied => accepted(Standing::Applied),
-            Submitted::Held => accepted(Standing::Settling),
+        match self
+            .seats
+            .submit(id, revision, chosen.clone(), &mut rules, |standing| {
+                let standing = match standing {
+                    Accepted::Applied => Standing::Applied,
+                    Accepted::Held => Standing::Settling,
+                };
+                Submission::of(&chosen, standing)
+            }) {
+            Submitted::Applied(submission) | Submitted::Held(submission) => Ok(submission),
             Submitted::Refused(refusal) => {
                 if let Some(known) = self.partner_mut(id) {
                     known.held_applied = superseded;
@@ -974,23 +999,32 @@ impl<R> Host<R> {
                 self.sharing.unready(&pending);
             }
         }
-        if !self
-            .seats
-            .settle_due(table.session().revision(), table.settled())
-        {
-            return;
-        }
         // A choice that now meets another player's option is held for its pass instead,
         // replacing one held before.
-        let moment = self.moment(table.session());
-        for id in self.identities() {
-            let meets = self.seats.held(&id).is_some_and(|(revision, choice)| {
-                self.window_holds(&moment, &id, revision, &choice.id)
-            });
-            if meets && let Some(choice) = self.seats.withdraw(&id) {
-                let me = Controller::Partner(id.clone());
-                self.hold = Some(Hold::new(me, &moment.observation, &choice.id));
-                self.stands(&id, &Standing::Settling, Standing::Held);
+        if table.settled()
+            && self
+                .partners
+                .iter()
+                .any(|partner| self.seats.held(&partner.id).is_some())
+        {
+            let moment = self.moment(table.session());
+            let ids: Vec<String> = self
+                .partners
+                .iter()
+                .map(|partner| partner.id.clone())
+                .collect();
+            for id in ids {
+                let meets = self.seats.held(&id).is_some_and(|(revision, choice)| {
+                    self.window_holds(&moment, &id, revision, &choice.id)
+                });
+                if meets && let Some(choice) = self.seats.withdraw(&id) {
+                    let seq = choice.seq;
+                    let me = Controller::Partner(id.clone());
+                    self.hold = Some(Hold::new(seq, me, &moment.observation, &choice.id));
+                    if let Some(partner) = self.partner_mut(&id) {
+                        partner.held_standing = Some((seq, Standing::Held));
+                    }
+                }
             }
         }
         let mut rules = Rules {
@@ -999,31 +1033,25 @@ impl<R> Host<R> {
             hold: &mut self.hold,
             table,
         };
-        for settled in self.seats.settle(&mut rules) {
-            let now = if settled.applied {
-                Standing::Applied
-            } else {
-                Standing::Released
-            };
-            self.stands(&settled.identity, &Standing::Settling, now);
-        }
-    }
-
-    /// The submission the held wait of the session `id` follows stood as `was` and stands
-    /// as `now`. Only one choice of a session's waits for the table, and only one is held,
-    /// each its latest, so `was` says which.
-    fn stands(&mut self, id: &str, was: &Standing, now: Standing) {
-        if let Some(submission) = self.seats.following_mut(id)
-            && submission.standing == *was
-        {
-            submission.standing = now;
-        }
+        let _ = self.seats.settle(&mut rules, |submission, outcome| {
+            if submission.standing == Standing::Settling {
+                submission.standing = match outcome {
+                    Outcome::Applied => Standing::Applied,
+                    Outcome::Released => Standing::Released,
+                };
+            }
+        });
     }
 
     /// A submission as the answer to the wait that follows it tells it: the choice it
     /// named, and how it stands.
     fn standing(&self, submission: &Submission, session: &Session, id: &str) -> Value {
-        let status = match &submission.standing {
+        let standing = self
+            .partner(id)
+            .and_then(|partner| partner.held_standing.as_ref())
+            .filter(|(seq, _)| *seq == submission.seq)
+            .map_or(&submission.standing, |(_, standing)| standing);
+        let status = match standing {
             Standing::Ready(key) => {
                 let moment = self.moment(session);
                 let me = Controller::Partner(id.to_owned());
@@ -1045,42 +1073,71 @@ impl<R> Host<R> {
     }
 
     /// Complete a shared decision whose players are all ready and settle the choices that
-    /// waited for the table, then answer every wait whose moment has come: its partner's
-    /// choice was released, or it hears a group choice open, has news of a shared decision
-    /// or has a decision it has not been told of, once the table has presented it, has
-    /// a message of the human's to hear, or the period it asked for ran out.
-    pub fn poll(&mut self, table: &mut impl Table, now: Instant) -> Vec<Answer<R>> {
+    /// waited for the table, end any held wait whose client has died, then answer every
+    /// remaining wait whose moment has come: its partner's choice was released, or it
+    /// hears a group choice open, has news of a shared decision or has a decision it has
+    /// not been told of, once the table has presented it, has a message of the human's to
+    /// hear, or the period it asked for ran out.
+    pub fn poll(
+        &mut self,
+        table: &mut impl Table,
+        hung_up: impl Fn(&R) -> bool,
+        now: Instant,
+    ) -> Vec<Answer<R>> {
         self.advance(table);
-        self.answer_waits(table, now)
+        self.answer_waits(table, hung_up, now)
     }
 
-    /// Answer every wait whose moment has come, at the table as it is.
-    fn answer_waits(&mut self, table: &impl Table, now: Instant) -> Vec<Answer<R>> {
-        let mut answers = Vec::new();
+    /// End dead waits and answer every remaining wait whose moment has come, at the table
+    /// as it is.
+    fn answer_waits(
+        &mut self,
+        table: &impl Table,
+        hung_up: impl Fn(&R) -> bool,
+        now: Instant,
+    ) -> Vec<Answer<R>> {
+        let control = self.control();
         // Routed only once the table has presented its decision.
         let mut moment: Option<Moment> = None;
-        for id in self.identities() {
-            if !self.seats.waits(&id) {
-                continue;
+        let frame = self.seats.frame(
+            hung_up,
+            |id, _| {
+                if moment.is_none() && table.presented() {
+                    moment = Some(Moment::of(
+                        table.session(),
+                        &control,
+                        &self.sharing,
+                        self.hold.as_ref(),
+                    ));
+                }
+                let partner = self
+                    .partners
+                    .iter()
+                    .find(|partner| partner.id == id)
+                    .expect("A known partner");
+                events_for(partner, &control, &self.talk, moment.as_ref())
+            },
+            now,
+        );
+        for (id, _) in frame.hung_up {
+            if let Some(partner) = self.partner_mut(&id) {
+                partner.listening = false;
             }
-            if moment.is_none() && table.presented() {
-                moment = Some(self.moment(table.session()));
-            }
-            let partner = self.partner(&id).expect("A known partner");
-            let events = self.events(partner, moment.as_ref());
-            let Some((reply, told, following)) = self.seats.tell_following(&id, events, now) else {
-                continue;
-            };
+        }
+        let mut answers = Vec::new();
+        for woken in frame.answers {
+            let id = woken.identity;
+            let plays = woken.seat;
             let partner = self.partner_mut(&id).expect("A known partner");
             partner.listening = false;
             // What is told again comes with a complete view: the changes of the last went
             // to a wait nobody may have read.
-            let (status, reason, full) = match told {
+            let (status, reason, full) = match woken.told {
                 Told::Elapsed => {
                     let mut answer = nothing_yet(&id);
-                    answer["investigator"] = json!(self.plays(&id));
-                    self.said_with(&mut answer, following.as_ref(), table, &id);
-                    answers.push((reply, answer));
+                    answer["investigator"] = json!(plays);
+                    self.said_with(&mut answer, woken.following.as_ref(), table, &id);
+                    answers.push((woken.reply, answer));
                     continue;
                 }
                 Told::Released { released, again } => {
@@ -1099,12 +1156,12 @@ impl<R> Host<R> {
                 Told::News(News::TableTalk) => ("table_talk", None, false),
             };
             // A released choice's reason is news, not a refusal.
-            let mut answer = self.view_answer(&id, status, None, table, full);
+            let mut answer = self.view_answer(&id, plays, status, None, table, full);
             if let Some(reason) = reason {
                 answer["reason"] = json!(reason);
             }
-            self.said_with(&mut answer, following.as_ref(), table, &id);
-            answers.push((reply, answer));
+            self.said_with(&mut answer, woken.following.as_ref(), table, &id);
+            answers.push((woken.reply, answer));
         }
         answers
     }
@@ -1122,11 +1179,6 @@ impl<R> Host<R> {
         }
     }
 
-    /// Every session's identity, in the order they joined.
-    fn identities(&self) -> Vec<String> {
-        self.seats.sessions().map(str::to_owned).collect()
-    }
-
     fn partner(&self, id: &str) -> Option<&Partner> {
         self.partners.iter().find(|partner| partner.id == id)
     }
@@ -1135,67 +1187,11 @@ impl<R> Host<R> {
         self.partners.iter_mut().find(|partner| partner.id == id)
     }
 
-    fn known(&self, id: &str) -> bool {
-        self.plays(id).is_some()
-    }
-
-    /// The one investigator the session `id` plays.
-    fn plays(&self, id: &str) -> Option<Investigator> {
-        self.seats.seat(id).copied()
-    }
-
     /// The revision of the decision the table waits for the session `id` to make, unless
     /// its choice there already waits for the table.
     fn own_decision(&self, moment: &Moment, id: &str) -> Option<u64> {
         let me = Controller::Partner(id.to_owned());
         (moment.awaits(&me) && self.seats.held(id).is_none()).then_some(moment.observation.revision)
-    }
-
-    /// What a held wait of `partner` may answer now, in this order: that its choice held
-    /// for the other players' passes was applied and, at a table that has presented its
-    /// decision, `moment`, a group choice it has not been told of, news of a shared
-    /// decision it takes part in that changed since its last view, and a decision of its
-    /// own; and last, whether or not the table has presented it, a message of the human's.
-    /// Whichever it answers, its view has what every other player said meanwhile. A choice
-    /// released comes before them all.
-    fn events(&self, partner: &Partner, moment: Option<&Moment>) -> Vec<Event<News>> {
-        let mut events: Vec<_> = self
-            .news(partner, moment)
-            .into_iter()
-            .map(Event::News)
-            .collect();
-        if let Some(moment) = moment
-            && moment.awaits(&Controller::Partner(partner.id.clone()))
-        {
-            let talk = events
-                .iter()
-                .position(|event| *event == Event::News(News::TableTalk));
-            let decision = Event::Decision(moment.observation.revision);
-            events.insert(talk.unwrap_or(events.len()), decision);
-        }
-        events
-    }
-
-    /// [`Self::events`] but for a decision of `partner`'s own.
-    fn news(&self, partner: &Partner, moment: Option<&Moment>) -> Vec<News> {
-        let mut news = Vec::new();
-        if partner.held_applied {
-            news.push(News::HeldApplied);
-        }
-        if let Some(moment) = moment {
-            if moment.routing.group().is_some()
-                && partner.told_group != Some(moment.observation.revision)
-            {
-                news.push(News::GroupChoice);
-            }
-            if moment.shared_news(&self.control(), partner) {
-                news.push(News::Shared);
-            }
-        }
-        if self.talk.wakes(partner.told_talk) {
-            news.push(News::TableTalk);
-        }
-        news
     }
 
     /// Seat one session with the one investigator it names, at once or not at all.
@@ -1212,7 +1208,8 @@ impl<R> Host<R> {
                     "You already play {}, and one agent session plays one investigator. Nothing changed: go on with your identity.",
                     plays.name()
                 );
-                return self.answer(id, "refused", Some(reason), table, false, now);
+                let _ = self.seats.hear(id, now);
+                return self.answer(id, plays, "refused", Some(reason), table, false);
             }
             (Err(ClaimRefused::SameSession(plays)), _) => {
                 return refused(format!(
@@ -1261,8 +1258,9 @@ impl<R> Host<R> {
             joined_talk: self.talk.said().len(),
             held_applied: false,
             listening: false,
+            held_standing: None,
         });
-        self.answer(&id, "joined", None, table, false, now)
+        self.answer(&id, plays, "joined", None, table, false)
     }
 
     /// The pending decision as routed now, with its shared decisions and the
@@ -1382,9 +1380,8 @@ impl<R> Host<R> {
             (Controller::Partner(partner), Ok(())) => {
                 if let Some(known) = self.partners.iter_mut().find(|known| known.id == *partner) {
                     known.held_applied = true;
+                    known.held_standing = Some((hold.choice.seq, Standing::Applied));
                 }
-                let partner = partner.clone();
-                self.stands(&partner, &Standing::Held, Standing::Applied);
             }
             (Controller::Partner(_), Err(reason)) => self.release(&hold, reason, revision, true),
             (_, Err(error)) => {
@@ -1412,7 +1409,9 @@ impl<R> Host<R> {
                 let choice = hold.choice.clone();
                 let why = Refusal::Game(why.to_owned());
                 self.seats.release(partner, Released { choice, why });
-                self.stands(partner, &Standing::Held, Standing::Released);
+                if let Some(known) = self.partner_mut(partner) {
+                    known.held_standing = Some((hold.choice.seq, Standing::Released));
+                }
             }
             _ if still_his => {
                 self.human_released = Some((revision, format!("{released} Choose again.")));
@@ -1505,11 +1504,14 @@ impl<R> Host<R> {
             }
         };
         let key = result?;
-        self.seats.decided(partner);
-        Ok(Submission {
+        let seq = self.alloc_submission();
+        let submission = Submission {
+            seq,
             named: id.map(|id| (id.to_owned(), label(&moment.observation, id))),
             standing: Standing::Ready(key),
-        })
+        };
+        self.seats.decided(partner, &submission);
+        Ok(submission)
     }
 
     /// Record `player`'s readiness, setting its part of a payment first when `id`
@@ -1540,15 +1542,7 @@ impl<R> Host<R> {
 
     /// A visible card's full text, as the table's Inspect shows it. A card this
     /// partner cannot see is refused exactly as a code that names no card.
-    fn inspect(
-        &mut self,
-        id: &str,
-        plays: Investigator,
-        card: &str,
-        table: &impl Table,
-        now: Instant,
-    ) -> Value {
-        self.seats.heard(id, now);
+    fn inspect(&mut self, id: &str, plays: Investigator, card: &str, table: &impl Table) -> Value {
         let observation = table.session().observe();
         match inspection::table_card(&observation, card, Sight::Player(plays)) {
             Some(text) => json!({
@@ -1557,7 +1551,7 @@ impl<R> Host<R> {
             }),
             None => {
                 let reason = "No card with that code is in your sight. Inspect a card you can see by its code: in your investigator's hand, in play, being resolved or in a public pile.".to_owned();
-                self.answer(id, "refused", Some(reason), table, false, now)
+                self.answer(id, plays, "refused", Some(reason), table, false)
             }
         }
     }
@@ -1568,15 +1562,14 @@ impl<R> Host<R> {
     fn answer(
         &mut self,
         id: &str,
+        plays: Investigator,
         status: &str,
         error: Option<String>,
         table: &impl Table,
         full: bool,
-        now: Instant,
     ) -> Value {
-        self.seats.heard(id, now);
-        let released: Vec<String> = self.seats.read(id).iter().map(unapplied).collect();
-        let mut answer = self.view_answer(id, status, error, table, full);
+        let released: Vec<String> = self.seats.read(id, None).iter().map(unapplied).collect();
+        let mut answer = self.view_answer(id, plays, status, error, table, full);
         if let Some(partner) = self.partner_mut(id) {
             partner.read_talk = partner.told_talk;
         }
@@ -1590,6 +1583,7 @@ impl<R> Host<R> {
     fn view_answer(
         &mut self,
         id: &str,
+        plays: Investigator,
         status: &str,
         error: Option<String>,
         table: &impl Table,
@@ -1624,7 +1618,6 @@ impl<R> Host<R> {
                 waits: self.sharing.active(pending),
             })
             .collect();
-        let plays = self.plays(id).expect("A known partner");
         let partner = self
             .partners
             .iter_mut()
@@ -1730,6 +1723,62 @@ impl<R> Host<R> {
         }
         Some(passes)
     }
+}
+
+/// What a held wait of `partner` may answer now, in this order: that its choice held
+/// for the other players' passes was applied and, at a table that has presented its
+/// decision, `moment`, a group choice it has not been told of, news of a shared
+/// decision it takes part in that changed since its last view, and a decision of its
+/// own; and last, whether or not the table has presented it, a message of the human's.
+/// Whichever it answers, its view has what every other player said meanwhile. A choice
+/// released comes before them all.
+fn events_for(
+    partner: &Partner,
+    control: &Control,
+    talk: &talk::Talk,
+    moment: Option<&Moment>,
+) -> Vec<Event<News>> {
+    let mut events: Vec<_> = news_for(partner, control, talk, moment)
+        .into_iter()
+        .map(Event::News)
+        .collect();
+    if let Some(moment) = moment
+        && moment.awaits(&Controller::Partner(partner.id.clone()))
+    {
+        let talk = events
+            .iter()
+            .position(|event| *event == Event::News(News::TableTalk));
+        let decision = Event::Decision(moment.observation.revision);
+        events.insert(talk.unwrap_or(events.len()), decision);
+    }
+    events
+}
+
+/// [`events_for`] but for a decision of `partner`'s own.
+fn news_for(
+    partner: &Partner,
+    control: &Control,
+    talk: &talk::Talk,
+    moment: Option<&Moment>,
+) -> Vec<News> {
+    let mut news = Vec::new();
+    if partner.held_applied {
+        news.push(News::HeldApplied);
+    }
+    if let Some(moment) = moment {
+        if moment.routing.group().is_some()
+            && partner.told_group != Some(moment.observation.revision)
+        {
+            news.push(News::GroupChoice);
+        }
+        if moment.shared_news(control, partner) {
+            news.push(News::Shared);
+        }
+    }
+    if talk.wakes(partner.told_talk) {
+        news.push(News::TableTalk);
+    }
+    news
 }
 
 /// The pending decision at one revision as the host routes it.

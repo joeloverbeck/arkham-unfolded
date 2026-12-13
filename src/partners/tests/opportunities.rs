@@ -509,7 +509,7 @@ impl Play {
 
     /// The table's frame: the host answers and completes what is due.
     fn poll(&mut self) {
-        let answers = self.host.poll(&mut self.table, self.now);
+        let answers = self.host.poll(&mut self.table, |_| false, self.now);
         self.answers.extend(answers);
     }
 

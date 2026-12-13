@@ -95,7 +95,7 @@ impl Sitting {
     }
 
     fn poll(&mut self) {
-        let answers = self.host.poll(&mut self.rules, self.now);
+        let answers = self.host.poll(&mut self.rules, |_| false, self.now);
         self.answers.extend(answers);
     }
 

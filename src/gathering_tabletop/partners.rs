@@ -345,7 +345,7 @@ struct Routed {
 impl Default for Partners {
     fn default() -> Self {
         Self {
-            host: Host::new(),
+            host: Host::with_hung_up(Reply::hung_up),
             transport: None,
             attempt: 0,
             routed: None,
@@ -358,8 +358,9 @@ impl Partners {
     /// wait whose client has died, or a held request whose moment has come.
     fn due(&self, session: &Session, (presented, settled): (bool, bool), now: Instant) -> bool {
         self.transport.as_ref().is_some_and(Transport::waiting)
-            || self.host.hung_up(Reply::hung_up)
-            || self.host.due(session, presented, settled, now)
+            || self
+                .host
+                .due(session, presented, settled, Reply::hung_up, now)
     }
 
     /// What the human's choice of `id` does: commit it as usual, or record the
@@ -381,7 +382,9 @@ impl Drop for Partners {
         for (reply, answer) in self.host.close("The table closed.") {
             reply.send(answer.to_string());
         }
-        self.transport = None;
+        if let Some(transport) = self.transport.take() {
+            transport.close();
+        }
     }
 }
 
@@ -544,8 +547,6 @@ pub(super) fn serve(world: &mut World) {
                 let said = partners.host.human_says(&text, &sitting);
                 sitting.table.talk.said(said);
             }
-            // Before anything is told to it.
-            partners.host.end_hung_up(Reply::hung_up, now);
             let arrived = partners
                 .transport
                 .as_ref()
@@ -559,7 +560,7 @@ pub(super) fn serve(world: &mut World) {
                     now,
                 ));
             }
-            answers.extend(partners.host.poll(&mut sitting, now));
+            answers.extend(partners.host.poll(&mut sitting, Reply::hung_up, now));
             sitting.table.talk.closed = partners.host.talk_closed(&sitting);
             let committed = sitting.committed;
             if table.talk.hear(partners.host.table_talk())
@@ -574,12 +575,15 @@ pub(super) fn serve(world: &mut World) {
             for (reply, answer) in answers {
                 reply.send(answer.to_string());
             }
-            if closing {
-                partners.transport = None;
+            if closing && let Some(transport) = partners.transport.take() {
+                transport.close();
             }
             show(partners, table, &socket, now);
             (
-                next_frame && partners.host.due(&table.session, true, true, now),
+                next_frame
+                    && partners
+                        .host
+                        .due(&table.session, true, true, Reply::hung_up, now),
                 committed,
             )
         })
