@@ -1628,6 +1628,14 @@ fn a_wait_whose_client_was_killed_ends_and_its_decision_reaches_the_next_wait() 
         thread::sleep(Duration::from_millis(2));
     }
     assert!(waits(app), "Its wait is held");
+    assert!(
+        !app.world().resource::<Partners>().due(
+            &app.world().resource::<Table>().session,
+            (true, true),
+            now(app.world()),
+        ),
+        "Nothing due before the client hangs up"
+    );
     let wakes = partnered.wakes.load(Ordering::SeqCst);
     drop(killed);
     assert!(

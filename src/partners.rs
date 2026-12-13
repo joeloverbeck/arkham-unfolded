@@ -188,17 +188,20 @@ pub struct Host<R> {
     /// Why the human's held choice was released, at the revision of the
     /// decision he chooses again (review fix G2).
     human_released: Option<(u64, String)>,
-    /// Check whether a held wait's client hung up during internal frame polls.
-    hung_up: fn(&R) -> bool,
-    /// Monotonic sequence number identifying each partner submission.
+    /// Monotonic counter for partner submission sequence numbers.
     next_submission: u64,
 }
+
+/// Identifies one partner submission so a choice held outside [`Seats`] can look up its
+/// live standing without confusing it with another submission.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SubmissionSeq(u64);
 
 /// A player's choice, with its label at its revision, to name it once the decision has
 /// moved on.
 #[derive(Clone)]
 struct Chosen {
-    seq: u64,
+    seq: Option<SubmissionSeq>,
     id: String,
     label: String,
     /// It waits, or waited, for other players' passes, which the protocol calls held, and
@@ -207,7 +210,11 @@ struct Chosen {
 }
 
 impl Chosen {
-    fn new(seq: u64, observation: &crate::gathering::Observation, id: &str) -> Self {
+    fn new(
+        seq: Option<SubmissionSeq>,
+        observation: &crate::gathering::Observation,
+        id: &str,
+    ) -> Self {
         Self {
             seq,
             id: id.to_owned(),
@@ -238,7 +245,7 @@ struct Hold {
 
 impl Hold {
     fn new(
-        seq: u64,
+        seq: Option<SubmissionSeq>,
         player: Controller,
         observation: &crate::gathering::Observation,
         id: &str,
@@ -273,16 +280,16 @@ enum Standing {
 /// A submission of a partner's that was accepted.
 #[derive(Clone)]
 struct Submission {
-    seq: u64,
+    seq: SubmissionSeq,
     /// The choice it named, if it named one: its id, and its label at its revision.
     named: Option<(String, String)>,
     standing: Standing,
 }
 
 impl Submission {
-    fn of(choice: &Chosen, standing: Standing) -> Self {
+    fn of(seq: SubmissionSeq, choice: &Chosen, standing: Standing) -> Self {
         Self {
-            seq: choice.seq,
+            seq,
             named: Some((choice.id.clone(), choice.label.clone())),
             standing,
         }
@@ -347,7 +354,7 @@ struct Partner {
     listening: bool,
     /// Live standing of this partner's choice in `Host::hold` (held outside `Seats`),
     /// keyed by its submission sequence number.
-    held_standing: Option<(u64, Standing)>,
+    held_standing: Option<(SubmissionSeq, Standing)>,
 }
 
 #[derive(Deserialize)]
@@ -421,17 +428,6 @@ enum Request {
 
 impl<R> Default for Host<R> {
     fn default() -> Self {
-        Self::with_hung_up(|_| false)
-    }
-}
-
-impl<R> Host<R> {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// A host whose internal frame polls check `hung_up` before telling any wait.
-    pub fn with_hung_up(hung_up: fn(&R) -> bool) -> Self {
         Self {
             enabled: false,
             selected: [false; 3],
@@ -441,18 +437,24 @@ impl<R> Host<R> {
             talk: talk::Talk::default(),
             hold: None,
             human_released: None,
-            hung_up,
             next_submission: 0,
         }
     }
+}
 
-    fn alloc_submission(&mut self) -> u64 {
+impl<R> Host<R> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn alloc_submission(&mut self) -> SubmissionSeq {
         self.next_submission += 1;
-        self.next_submission
+        SubmissionSeq(self.next_submission)
     }
 
     /// Whether any seated partner currently holds a wait.
-    pub fn waits_any(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn waits_any(&self) -> bool {
         self.partners
             .iter()
             .any(|partner| self.seats.waits(&partner.id))
@@ -684,7 +686,7 @@ impl<R> Host<R> {
             // His click in his own decision is his part: it is applied once
             // every other player with an option there has passed on this
             // revision. A later click replaces it.
-            self.hold = Some(Hold::new(0, human, &moment.observation, id));
+            self.hold = Some(Hold::new(None, human, &moment.observation, id));
             self.human_released = None;
             return Ok(HumanChoice::Ready);
         }
@@ -709,6 +711,7 @@ impl<R> Host<R> {
         line: &str,
         reply: R,
         table: &mut impl Table,
+        hung_up: impl Fn(&R) -> bool,
         now: Instant,
     ) -> Vec<Answer<R>> {
         let request = match serde_json::from_str::<Request>(line) {
@@ -828,7 +831,7 @@ impl<R> Host<R> {
                             .map(|older| (older, replaced_wait(&id, BY_WAIT)))
                             .into_iter()
                             .collect();
-                        answers.extend(self.poll(table, self.hung_up, now));
+                        answers.extend(self.poll(table, hung_up, now));
                         answers
                     }
                 }
@@ -843,9 +846,9 @@ impl<R> Host<R> {
                 self.submitted(
                     (&id, plays, reply),
                     submission,
-                    then_of(wait, timeout_seconds),
-                    true,
+                    (then_of(wait, timeout_seconds), true),
                     table,
+                    hung_up,
                     now,
                 )
             }
@@ -869,9 +872,9 @@ impl<R> Host<R> {
                 self.submitted(
                     (&id, plays, reply),
                     submission,
-                    then_of(wait, timeout_seconds),
-                    shared,
+                    (then_of(wait, timeout_seconds), shared),
                     table,
+                    hung_up,
                     now,
                 )
             }
@@ -887,13 +890,13 @@ impl<R> Host<R> {
         &mut self,
         (id, plays, reply): (&str, Investigator, R),
         submission: Result<Submission, String>,
-        then: Then,
-        shared: bool,
+        (then, shared): (Then, bool),
         table: &mut impl Table,
+        hung_up: impl Fn(&R) -> bool,
         now: Instant,
     ) -> Vec<Answer<R>> {
         let mut answers = if shared {
-            self.poll(table, self.hung_up, now)
+            self.poll(table, &hung_up, now)
         } else {
             Vec::new()
         };
@@ -923,7 +926,7 @@ impl<R> Host<R> {
                 answers.insert(0, (reply, answer));
             }
         }
-        answers.extend(self.answer_waits(table, self.hung_up, now));
+        answers.extend(self.answer_waits(table, hung_up, now));
         answers
     }
 
@@ -948,8 +951,8 @@ impl<R> Host<R> {
         // The deciding investigator's player's choice waits for the other players with
         // an option there to pass: it is held, replacing one held before.
         if self.window_holds(&moment, id, revision, choice) {
-            let hold = Hold::new(seq, me, &moment.observation, choice);
-            let submission = Submission::of(&hold.choice, Standing::Held);
+            let hold = Hold::new(Some(seq), me, &moment.observation, choice);
+            let submission = Submission::of(seq, &hold.choice, Standing::Held);
             let _ = self.seats.withdraw(id);
             self.seats.decided(id, &submission);
             if let Some(partner) = self.partner_mut(id) {
@@ -958,7 +961,7 @@ impl<R> Host<R> {
             self.hold = Some(hold);
             return Ok(submission);
         }
-        let chosen = Chosen::new(seq, &moment.observation, choice);
+        let chosen = Chosen::new(Some(seq), &moment.observation, choice);
         let mut rules = Rules {
             control: self.control(),
             sharing: &mut self.sharing,
@@ -972,7 +975,7 @@ impl<R> Host<R> {
                     Accepted::Applied => Standing::Applied,
                     Accepted::Held => Standing::Settling,
                 };
-                Submission::of(&chosen, standing)
+                Submission::of(seq, &chosen, standing)
             }) {
             Submitted::Applied(submission) | Submitted::Held(submission) => Ok(submission),
             Submitted::Refused(refusal) => {
@@ -1021,7 +1024,9 @@ impl<R> Host<R> {
                     let seq = choice.seq;
                     let me = Controller::Partner(id.clone());
                     self.hold = Some(Hold::new(seq, me, &moment.observation, &choice.id));
-                    if let Some(partner) = self.partner_mut(&id) {
+                    if let Some(seq) = seq
+                        && let Some(partner) = self.partner_mut(&id)
+                    {
                         partner.held_standing = Some((seq, Standing::Held));
                     }
                 }
@@ -1380,7 +1385,9 @@ impl<R> Host<R> {
             (Controller::Partner(partner), Ok(())) => {
                 if let Some(known) = self.partners.iter_mut().find(|known| known.id == *partner) {
                     known.held_applied = true;
-                    known.held_standing = Some((hold.choice.seq, Standing::Applied));
+                    if let Some(seq) = hold.choice.seq {
+                        known.held_standing = Some((seq, Standing::Applied));
+                    }
                 }
             }
             (Controller::Partner(_), Err(reason)) => self.release(&hold, reason, revision, true),
@@ -1409,8 +1416,10 @@ impl<R> Host<R> {
                 let choice = hold.choice.clone();
                 let why = Refusal::Game(why.to_owned());
                 self.seats.release(partner, Released { choice, why });
-                if let Some(known) = self.partner_mut(partner) {
-                    known.held_standing = Some((hold.choice.seq, Standing::Released));
+                if let Some(seq) = hold.choice.seq
+                    && let Some(known) = self.partner_mut(partner)
+                {
+                    known.held_standing = Some((seq, Standing::Released));
                 }
             }
             _ if still_his => {

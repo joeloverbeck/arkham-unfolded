@@ -96,9 +96,13 @@ impl Sitting {
     fn send(&mut self, request: &Value) -> u32 {
         self.next += 1;
         let ticket = self.next;
-        let answers = self
-            .host
-            .receive(&request.to_string(), ticket, &mut self.rules, self.now);
+        let answers = self.host.receive(
+            &request.to_string(),
+            ticket,
+            &mut self.rules,
+            |_| false,
+            self.now,
+        );
         self.answers.extend(answers);
         ticket
     }
@@ -115,7 +119,11 @@ impl Sitting {
     }
 
     fn poll(&mut self) {
-        let answers = self.host.poll(&mut self.rules, |_| false, self.now);
+        self.poll_hung_up(|_| false);
+    }
+
+    fn poll_hung_up(&mut self, hung_up: impl Fn(&u32) -> bool) {
+        let answers = self.host.poll(&mut self.rules, hung_up, self.now);
         self.answers.extend(answers);
     }
 
@@ -1949,9 +1957,7 @@ fn a_later_submission_tells_a_release_nobody_was_told_of() {
         let (mut sitting, partner, tonys, waiting) =
             a_mulligan_the_table_moved_past(&json!("apart"));
         // Her wait's client died.
-        let _ = sitting
-            .host
-            .poll(&mut sitting.rules, |reply| *reply == waiting, sitting.now);
+        sitting.poll_hung_up(|reply| *reply == waiting);
         sitting.poll();
         sitting.partner(&tonys, "confirm-mulligan");
         let revision = sitting.revision();
@@ -1973,9 +1979,7 @@ fn a_later_submission_tells_a_release_nobody_was_told_of() {
     }
     // In the second form, the wait tells it at once, and says of which choice it speaks.
     let (mut sitting, partner, tonys, waiting) = a_mulligan_the_table_moved_past(&json!("apart"));
-    let _ = sitting
-        .host
-        .poll(&mut sitting.rules, |reply| *reply == waiting, sitting.now);
+    sitting.poll_hung_up(|reply| *reply == waiting);
     sitting.partner(&tonys, "confirm-mulligan");
     let revision = sitting.revision();
     let answer = told(
@@ -2196,9 +2200,7 @@ fn a_wait_whose_client_died_ends_and_its_decision_is_told_to_the_next() {
         |reply| *reply == dead,
         sitting.now
     ));
-    let _ = sitting
-        .host
-        .poll(&mut sitting.rules, |reply| *reply == dead, sitting.now);
+    sitting.poll_hung_up(|reply| *reply == dead);
     assert!(!sitting.host.due(
         &sitting.rules.session,
         true,

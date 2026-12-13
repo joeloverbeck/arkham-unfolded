@@ -345,7 +345,7 @@ struct Routed {
 impl Default for Partners {
     fn default() -> Self {
         Self {
-            host: Host::with_hung_up(Reply::hung_up),
+            host: Host::new(),
             transport: None,
             attempt: 0,
             routed: None,
@@ -557,6 +557,7 @@ pub(super) fn serve(world: &mut World) {
                     &incoming.line,
                     incoming.reply,
                     &mut sitting,
+                    Reply::hung_up,
                     now,
                 ));
             }
