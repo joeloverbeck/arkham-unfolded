@@ -1,7 +1,7 @@
 //! Headless measurement of text spawned and positioned by the tabletops.
 
 use super::Area;
-use crate::tabletop_camera::{Capture, FrameInput, Orbit};
+use crate::tabletop_camera::{Input, Orbit, TableFacts};
 use bevy::{
     camera::{ComputedCameraValues, RenderTarget, RenderTargetInfo, primitives::MeshAabb},
     prelude::*,
@@ -236,32 +236,40 @@ pub(crate) fn assert_chaos_captions(
 pub(crate) fn assert_sideways_caption_wrapping(app: &mut App, captions: &[Entity]) {
     let mut keys = ButtonInput::default();
     keys.press(KeyCode::ArrowLeft);
-    app.world_mut().resource_mut::<Orbit>().step(FrameInput {
-        keys: &keys,
-        buttons: &ButtonInput::default(),
-        window: &Window {
-            focused: true,
-            ..default()
+    app.world_mut().resource_mut::<Orbit>().drive(
+        Input {
+            keys: &keys,
+            buttons: &ButtonInput::default(),
+            window: &Window {
+                focused: true,
+                ..default()
+            },
+            wheel_lines: 0.,
+            dt: std::f32::consts::FRAC_PI_2,
+            pointer_over_ui: false,
+            focus_on_button: false,
         },
-        scroll_y: 0.,
-        dt: std::f32::consts::FRAC_PI_2,
-        capture: Capture::default(),
-    });
+        &TableFacts::default(),
+    );
     for pitch in [1., 0.45] {
         if pitch < 1. {
             let mut keys = ButtonInput::default();
             keys.press(KeyCode::ArrowDown);
-            app.world_mut().resource_mut::<Orbit>().step(FrameInput {
-                keys: &keys,
-                buttons: &ButtonInput::default(),
-                window: &Window {
-                    focused: true,
-                    ..default()
+            app.world_mut().resource_mut::<Orbit>().drive(
+                Input {
+                    keys: &keys,
+                    buttons: &ButtonInput::default(),
+                    window: &Window {
+                        focused: true,
+                        ..default()
+                    },
+                    wheel_lines: 0.,
+                    dt: (1. - pitch) / 0.7,
+                    pointer_over_ui: false,
+                    focus_on_button: false,
                 },
-                scroll_y: 0.,
-                dt: (1. - pitch) / 0.7,
-                capture: Capture::default(),
-            });
+                &TableFacts::default(),
+            );
         }
         for _ in 0..5 {
             app.update();

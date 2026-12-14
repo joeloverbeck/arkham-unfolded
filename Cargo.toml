@@ -21,11 +21,11 @@ tabletop = ["dep:bevy", "unfolded-tabletop/seat"]
 # patch below and `tools`' pins, as `scripts/check-shared-pins` checks. The library,
 # driver and asset build take only the packages that cannot depend on Bevy;
 # `unfolded-tabletop` holds what draws.
-unfolded-agent-players = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "454ec5cc59a9b3aea351115eca683f2e714e0b1f" }
-unfolded-assets = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "454ec5cc59a9b3aea351115eca683f2e714e0b1f" }
-unfolded-random = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "454ec5cc59a9b3aea351115eca683f2e714e0b1f" }
-unfolded-record-replacement = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "454ec5cc59a9b3aea351115eca683f2e714e0b1f" }
-unfolded-tabletop = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "454ec5cc59a9b3aea351115eca683f2e714e0b1f", optional = true }
+unfolded-agent-players = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8b33a2261245cdfd5e2b2bc7556cb11db4661674" }
+unfolded-assets = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8b33a2261245cdfd5e2b2bc7556cb11db4661674" }
+unfolded-random = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8b33a2261245cdfd5e2b2bc7556cb11db4661674" }
+unfolded-record-replacement = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8b33a2261245cdfd5e2b2bc7556cb11db4661674" }
+unfolded-tabletop = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8b33a2261245cdfd5e2b2bc7556cb11db4661674", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -79,4 +79,4 @@ debug = "full"
 debug = "full"
 
 [patch.crates-io]
-wgpu-hal = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "454ec5cc59a9b3aea351115eca683f2e714e0b1f" }
+wgpu-hal = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8b33a2261245cdfd5e2b2bc7556cb11db4661674" }

@@ -26,7 +26,7 @@ mod tabletop_standees;
 
 use tabletop_camera::{Orbit, parse_initial_view};
 use tabletop_layout::{self as layout, Area};
-use unfolded_tabletop::camera::FrameInput;
+use unfolded_tabletop::camera::{Input, TableFacts};
 
 const ASSETS: [(&str, &str); 4] = [
     ("06010", "Bounty Contracts"),
@@ -661,14 +661,18 @@ fn navigate(
         *next = (*next + 1) % VIEWS.len();
     }
     **camera = orbit
-        .step(FrameInput {
-            keys: &keys,
-            buttons: &buttons,
-            window: &window,
-            scroll_y: scroll.delta.y,
-            dt: time.delta_secs(),
-            capture: default(),
-        })
+        .drive(
+            Input {
+                keys: &keys,
+                buttons: &buttons,
+                window: &window,
+                wheel_lines: scroll.delta.y,
+                dt: time.delta_secs(),
+                pointer_over_ui: false,
+                focus_on_button: false,
+            },
+            &TableFacts::default(),
+        )
         .transform;
 }
 

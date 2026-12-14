@@ -8,7 +8,7 @@ pub(crate) use unfolded_tabletop::camera::{Framing, Orbit};
 #[cfg(test)]
 use crate::tabletop_layout as layout;
 #[cfg(test)]
-pub(crate) use unfolded_tabletop::camera::{CameraStep, Capture, FrameInput, Pose};
+pub(crate) use unfolded_tabletop::camera::{CameraStep, Input, Pose, TableFacts};
 
 pub(crate) fn parse_initial_view(value: &str) -> Result<Area, String> {
     match value {
