@@ -493,9 +493,13 @@ impl Play {
     fn send(&mut self, request: &Value) -> u32 {
         self.next += 1;
         let ticket = self.next;
-        let answers = self
-            .host
-            .receive(&request.to_string(), ticket, &mut self.table, self.now);
+        let answers = self.host.receive(
+            &request.to_string(),
+            ticket,
+            &mut self.table,
+            |_| false,
+            self.now,
+        );
         self.answers.extend(answers);
         ticket
     }
@@ -509,7 +513,7 @@ impl Play {
 
     /// The table's frame: the host answers and completes what is due.
     fn poll(&mut self) {
-        let answers = self.host.poll(&mut self.table, self.now);
+        let answers = self.host.poll(&mut self.table, |_| false, self.now);
         self.answers.extend(answers);
     }
 

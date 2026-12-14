@@ -1628,13 +1628,22 @@ fn a_wait_whose_client_was_killed_ends_and_its_decision_reaches_the_next_wait() 
         thread::sleep(Duration::from_millis(2));
     }
     assert!(waits(app), "Its wait is held");
+    assert!(
+        !app.world().resource::<Partners>().due(
+            &app.world().resource::<Table>().session,
+            (true, true),
+            now(app.world()),
+        ),
+        "Nothing due before the client hangs up"
+    );
     let wakes = partnered.wakes.load(Ordering::SeqCst);
     drop(killed);
     assert!(
-        app.world()
-            .resource::<Partners>()
-            .host
-            .hung_up(Reply::hung_up),
+        app.world().resource::<Partners>().due(
+            &app.world().resource::<Table>().session,
+            (true, true),
+            now(app.world()),
+        ),
         "Work for the table, so its windowless run goes on"
     );
     assert_eq!(unsettled(app.world_mut()), Some(Unsettled::PartnerRequest));
@@ -2101,7 +2110,7 @@ fn a_codex_sessions_wait_ends_when_it_leaves_loses_its_investigator_or_the_table
         assert_eq!(codex.woken(), [("closed".to_owned(), false)], "{why}");
         let reason = codex.wakes.lock().unwrap()[0]["reason"].clone();
         assert!(reason.as_str().unwrap().contains(why), "{why}: {reason}");
-        let held = app.world().resource::<Partners>().host.hung_up(|_| true);
+        let held = app.world().resource::<Partners>().host.waits_any();
         assert!(!held, "{why}: the table holds no wait");
     }
 }
