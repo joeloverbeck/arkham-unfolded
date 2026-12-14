@@ -7,8 +7,7 @@ struct Inputs {
     keys: ButtonInput<KeyCode>,
     buttons: ButtonInput<MouseButton>,
     window: Window,
-    capture: Capture,
-    scroll_y: f32,
+    wheel_lines: f32,
     dt: f32,
 }
 
@@ -23,8 +22,7 @@ impl Default for Inputs {
             keys: default(),
             buttons: default(),
             window,
-            capture: default(),
-            scroll_y: 0.0,
+            wheel_lines: 0.0,
             dt: 0.1,
         }
     }
@@ -32,17 +30,21 @@ impl Default for Inputs {
 
 impl Inputs {
     fn step(&mut self, orbit: &mut Orbit) -> CameraStep {
-        let step = orbit.step(FrameInput {
-            keys: &self.keys,
-            buttons: &self.buttons,
-            window: &self.window,
-            scroll_y: self.scroll_y,
-            dt: self.dt,
-            capture: self.capture,
-        });
+        let step = orbit.drive(
+            Input {
+                keys: &self.keys,
+                buttons: &self.buttons,
+                window: &self.window,
+                wheel_lines: self.wheel_lines,
+                dt: self.dt,
+                pointer_over_ui: false,
+                focus_on_button: false,
+            },
+            &TableFacts::default(),
+        );
         self.buttons.clear();
         self.keys.clear();
-        self.scroll_y = 0.0;
+        self.wheel_lines = 0.0;
         step
     }
 }
