@@ -29,6 +29,9 @@ Keep leaving affordable instead of preparing to leave:
   replace and can block an upgrade.
 - Stay pinned. Upgrade only as bounded work for a specific needed fix or
   feature.
+  [Unfolded Tabletop's ADR 0001](https://github.com/joeloverbeck/unfolded-tabletop/blob/c592c09a81686a84b9ef8a3c00c872fec139aa92/docs/adr/0001-keep-every-game-on-the-newest-bevy.md)
+  supersedes this bullet: Arkham takes each stable Bevy release together with
+  the shared library and the other games.
 - Introduce no engine-neutral layer, and do not restructure existing
   presentation code for portability.
 

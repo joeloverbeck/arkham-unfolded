@@ -29,6 +29,7 @@ fn the_launcher_checks_aligned_drifted_and_short_pins_through_arkham_tools() {
         "scripts/check-shared-pins",
         "Cargo.toml",
         "tools/Cargo.toml",
+        "Cargo.lock",
     ] {
         fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
         fs::copy(repository.join(path), root.join(path)).unwrap();
@@ -62,6 +63,7 @@ fn the_launcher_checks_aligned_drifted_and_short_pins_through_arkham_tools() {
         String::from_utf8_lossy(&aligned.stderr)
     );
     assert!(stdout.contains(&revision), "{stdout}");
+    assert!(stdout.contains("Cargo.lock: Bevy "), "{stdout}");
 
     for (manifest, original, name) in [
         ("Cargo.toml", &root_manifest, "unfolded-random"),
@@ -84,6 +86,25 @@ fn the_launcher_checks_aligned_drifted_and_short_pins_through_arkham_tools() {
         );
         fs::write(root.join(manifest), original).unwrap();
     }
+
+    // One Bevy package a patch release ahead of `bevy` is a second Bevy version.
+    let lockfile = fs::read_to_string(root.join("Cargo.lock")).unwrap();
+    let field = "name = \"bevy_ecs\"\nversion = \"";
+    let start = lockfile.find(field).unwrap() + field.len();
+    let end = start + lockfile[start..].find('"').unwrap();
+    let (minor, patch) = lockfile[start..end].rsplit_once('.').unwrap();
+    let ahead = format!("{minor}.{}", patch.parse::<u32>().unwrap() + 1);
+    fs::write(
+        root.join("Cargo.lock"),
+        format!("{}{ahead}{}", &lockfile[..start], &lockfile[end..]),
+    )
+    .unwrap();
+    let drifted = run();
+    let stderr = String::from_utf8_lossy(&drifted.stderr);
+    assert_eq!(drifted.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains(&format!("at {ahead}")), "{stderr}");
+    assert!(stderr.contains("bevy_ecs"), "{stderr}");
+    fs::write(root.join("Cargo.lock"), lockfile).unwrap();
 
     fs::write(
         root.join("tools/Cargo.toml"),

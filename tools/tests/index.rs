@@ -185,6 +185,7 @@ fn actual_repository_gate_stops_at_a_forbidden_index_before_later_checks() {
         [
             "fmt --all -- --check",
             "run --quiet --locked -p arkham-tools -- check-shared-pins Cargo.toml tools/Cargo.toml",
+            "run --quiet --locked -p arkham-tools -- check-bevy-version Cargo.lock",
             "run --quiet --locked -p arkham-tools -- check-tracked-files",
         ]
     );
@@ -263,6 +264,7 @@ fn linked_worktree_gate_preserves_owner_cache_and_matches_ci() {
     let expected = [
         "fmt --all -- --check",
         "run --quiet --locked -p arkham-tools -- check-shared-pins Cargo.toml tools/Cargo.toml",
+        "run --quiet --locked -p arkham-tools -- check-bevy-version Cargo.lock",
         "run --quiet --locked -p arkham-tools -- check-tracked-files",
         "test --locked -p arkham-tools",
         "check --locked -p arkham-unfolded-experiment --no-default-features --lib --bin arkham-driver --bin arkham-assets",

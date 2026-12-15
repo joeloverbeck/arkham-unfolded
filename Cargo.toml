@@ -21,11 +21,11 @@ tabletop = ["dep:bevy", "unfolded-tabletop/seat"]
 # patch below and `tools`' pins, as `scripts/check-shared-pins` checks. The library,
 # driver and asset build take only the packages that cannot depend on Bevy;
 # `unfolded-tabletop` holds what draws.
-unfolded-agent-players = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8b33a2261245cdfd5e2b2bc7556cb11db4661674" }
-unfolded-assets = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8b33a2261245cdfd5e2b2bc7556cb11db4661674" }
-unfolded-random = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8b33a2261245cdfd5e2b2bc7556cb11db4661674" }
-unfolded-record-replacement = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8b33a2261245cdfd5e2b2bc7556cb11db4661674" }
-unfolded-tabletop = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8b33a2261245cdfd5e2b2bc7556cb11db4661674", optional = true }
+unfolded-agent-players = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8b8a949a771f3efb24789e16b07c6bd2c115fbad" }
+unfolded-assets = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8b8a949a771f3efb24789e16b07c6bd2c115fbad" }
+unfolded-random = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8b8a949a771f3efb24789e16b07c6bd2c115fbad" }
+unfolded-record-replacement = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8b8a949a771f3efb24789e16b07c6bd2c115fbad" }
+unfolded-tabletop = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8b8a949a771f3efb24789e16b07c6bd2c115fbad", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -35,7 +35,7 @@ image = { version = "=0.25.10", default-features = false, features = ["png"] }
 toml = "1.1"
 rustix = { version = "1", features = ["fs"] }
 zip = { version = "=9.4.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-bevy = { version = "=0.20.0", optional = true, default-features = false, features = [
+bevy = { version = "=0.20.1", optional = true, default-features = false, features = [
   "std", "async_executor", "multi_threaded", "bevy_asset", "bevy_log",
   "bevy_winit", "3d_bevy_render", "ui_bevy_render", "bevy_ui_widgets",
   "bevy_picking", "mesh_picking", "ui_picking", "default_font", "x11", "png", "jpeg",
@@ -79,4 +79,4 @@ debug = "full"
 debug = "full"
 
 [patch.crates-io]
-wgpu-hal = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8b33a2261245cdfd5e2b2bc7556cb11db4661674" }
+wgpu-hal = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8b8a949a771f3efb24789e16b07c6bd2c115fbad" }

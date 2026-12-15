@@ -10,11 +10,11 @@ fn manifest(metadata: &Value) -> anyhow::Result<PathBuf> {
         .as_array()
         .context("Cargo packages")?
         .iter()
-        .filter(|package| package["name"] == "wgpu-hal" && package["version"] == "30.0.1")
+        .filter(|package| package["name"] == "wgpu-hal" && package["version"] == "30.0.2")
         .collect();
     ensure!(
         candidates.len() == 1,
-        "Expected one pinned wgpu-hal 30.0.1 package"
+        "Expected one pinned wgpu-hal 30.0.2 package"
     );
     let package = candidates[0];
     ensure!(
@@ -56,7 +56,7 @@ mod tests {
     use super::*;
     #[test]
     fn renderer_gate_refuses_registry_or_ambiguous_packages() {
-        let package = serde_json::json!({"name":"wgpu-hal", "version":"30.0.1", "source":"git+https://github.com/joeloverbeck/unfolded-tabletop?rev=immutable#immutable", "manifest_path":"/cache/producer/vendor/wgpu-hal/Cargo.toml"});
+        let package = serde_json::json!({"name":"wgpu-hal", "version":"30.0.2", "source":"git+https://github.com/joeloverbeck/unfolded-tabletop?rev=immutable#immutable", "manifest_path":"/cache/producer/vendor/wgpu-hal/Cargo.toml"});
         assert_eq!(
             manifest(&serde_json::json!({"packages":[package.clone()]})).unwrap(),
             PathBuf::from("/cache/producer/vendor/wgpu-hal/Cargo.toml")
