@@ -2,4 +2,5 @@
 set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-exec cargo run --quiet --locked -p arkham-tools -- check-shared-pins Cargo.toml tools/Cargo.toml
+cargo run --quiet --locked -p arkham-tools -- check-shared-pins Cargo.toml tools/Cargo.toml
+exec cargo run --quiet --locked -p arkham-tools -- check-bevy-version Cargo.lock
